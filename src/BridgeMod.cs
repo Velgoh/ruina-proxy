@@ -42,6 +42,8 @@ namespace RuinaCompanionBridge
             try
             {
                 AutoBattleLog.Write("[Doorstop] Entrypoint.Start() invoked");
+                if (BenchRunner.TryInitFromEnv())
+                    SaveManager.Instance?.SetSaveEnable(false);
                 if (_hookedScene) return;
                 _hookedScene = true;
                 SceneManager.sceneLoaded += OnFirstSceneLoaded;
@@ -74,6 +76,11 @@ namespace RuinaCompanionBridge
             UnityEngine.Object.DontDestroyOnLoad(go);
             go.AddComponent<BridgeBehaviour>();
             go.AddComponent<SmartAutoBattle>();
+            if (BenchRunner.TryInitFromEnv())
+            {
+                SaveManager.Instance?.SetSaveEnable(false);
+                go.AddComponent<BenchRunner>();
+            }
         }
 
         public static bool IsInActiveBattle()
@@ -195,12 +202,14 @@ namespace RuinaCompanionBridge
             }
         }
 
+        public const string BridgeVersion = "0.2.0";
+
         private string DispatchOnMainThread(string line)
         {
             var cmd = ExtractJsonString(line, "cmd");
             if (cmd == "ping")
             {
-                return "{\"ok\":true,\"version\":\"0.1.0\"}";
+                return "{\"ok\":true,\"version\":\"" + BridgeVersion + "\",\"bridge_version\":\"" + BridgeVersion + "\"}";
             }
             if (cmd == "status")
             {
@@ -216,7 +225,7 @@ namespace RuinaCompanionBridge
         private static string BuildStatusJson()
         {
             var sb = new StringBuilder(1024);
-            sb.Append("{\"ok\":true");
+            sb.Append("{\"ok\":true,\"bridge_version\":\"").Append(BridgeVersion).Append('"');
             var sc = StageController.Instance;
             var stageModel = sc != null ? sc.GetStageModel() : null;
             bool inBattle = BridgeHost.IsInActiveBattle();
@@ -268,7 +277,7 @@ namespace RuinaCompanionBridge
             return sb.ToString();
         }
 
-        private static string ApplySquadFromJson(string json)
+        internal static string ApplySquadFromJson(string json)
         {
             if (GlobalGameManager.Instance == null || !GlobalGameManager.Instance.GamePlayInitialized)
             {
@@ -277,6 +286,11 @@ namespace RuinaCompanionBridge
             if (BridgeHost.IsInActiveBattle())
             {
                 return "{\"ok\":false,\"error\":\"cannot_apply_during_active_battle\"}";
+            }
+            if (LibraryModel.Instance == null || BookInventoryModel.Instance == null
+                || InventoryModel.Instance == null || ItemXmlDataList.instance == null)
+            {
+                return "{\"ok\":false,\"error\":\"inventory_not_ready\"}";
             }
 
             bool allowBorrow = ExtractJsonBool(json, "allow_borrow", false);
@@ -292,18 +306,15 @@ namespace RuinaCompanionBridge
             foreach (var sqJson in squadPayloads)
             {
                 int seph = ExtractJsonInt(sqJson, "sephirah", 10);
+                if (!Enum.IsDefined(typeof(SephirahType), seph))
+                    return "{\"ok\":false,\"error\":\"unknown_sephirah\"}";
                 var sephType = (SephirahType)seph;
-                var floor = LibraryModel.Instance?.GetFloor(sephType);
+                var floor = LibraryModel.Instance.GetFloor(sephType);
                 if (floor == null)
                     return "{\"ok\":false,\"error\":\"floor_not_found\"}";
                 targetFloors.Add(sephType);
                 parsedSquads.Add(new KeyValuePair<LibraryFloorModel, List<string>>(
                     floor, ExtractArrayObjects(sqJson, "librarians")));
-            }
-
-            if (BookInventoryModel.Instance == null || LibraryModel.Instance == null)
-            {
-                return "{\"ok\":false,\"error\":\"inventory_not_ready\"}";
             }
 
             var allBooks = BookInventoryModel.Instance.GetBookListAll();
@@ -342,16 +353,17 @@ namespace RuinaCompanionBridge
                     int unitIdx = ExtractJsonInt(lb, "unit_index", -1);
                     if (unitIdx < 0 || unitIdx >= units.Count) continue;
                     var targetUnit = units[unitIdx];
-                    if (targetUnit == null) continue;
+                    if (targetUnit == null || targetUnit.IsLockUnit()) continue;
                     EnsureBookReservedInit(targetUnit.bookItem);
                     EnsureBookReservedInit(targetUnit.defaultBook);
-                    if (targetUnit.bookItem != null)
+                    if (targetUnit.bookItem != null && !targetUnit.bookItem.IsLockByBluePrimary())
                     {
                         if (!targetUnit.bookItem.IsFixedDeck())
                         {
-                            if (targetUnit.bookItem.IsMultiDeck() && targetUnit.bookItem.GetCurrentDeckIndex() != 0)
-                                targetUnit.bookItem.ChangeDeck(0);
-                            targetUnit.bookItem.EmptyDeckToInventory();
+                            if (targetUnit.bookItem.IsMultiDeck())
+                                targetUnit.bookItem.EmptyDeckToInventoryAll();
+                            else
+                                targetUnit.bookItem.EmptyDeckToInventory();
                         }
                         int nextInst = ExtractJsonInt(lb, "key_page_instance_id", -1);
                         if (targetUnit.bookItem.GetMaxPassiveCost() <= 0
@@ -361,7 +373,8 @@ namespace RuinaCompanionBridge
                         }
                     }
 
-                    if (!targetUnit.IsChangeItemLock())
+                    bool targetLockedByBlue = targetUnit.bookItem != null && targetUnit.bookItem.IsLockByBluePrimary();
+                    if (!targetUnit.IsChangeItemLock() && !targetLockedByBlue)
                     {
                         int bookInstId = ExtractJsonInt(lb, "key_page_instance_id", -1);
                         if (bookInstId > 0)
@@ -369,7 +382,7 @@ namespace RuinaCompanionBridge
                             var reqBook = BookInventoryModel.Instance.GetBookByInstanceId(bookInstId);
                             bool redMistViolation = reqBook != null && reqBook.ClassInfo?.id != null
                                 && reqBook.ClassInfo.id.id == 250022 && !targetUnit.IsGebura();
-                            if (reqBook != null && !reqBook.IsFixedDeck() && !redMistViolation)
+                            if (reqBook != null && !reqBook.IsFixedDeck() && !reqBook.IsLockByBluePrimary() && !redMistViolation)
                             {
                                 targetBooks.Add(reqBook);
                                 VacateOwnedBook(reqBook, targetUnit, allBooks);
@@ -378,7 +391,11 @@ namespace RuinaCompanionBridge
                     }
 
                     foreach (int dInst in ExtractIntArray(lb, "donor_instances"))
-                        VacateOwnedBook(BookInventoryModel.Instance.GetBookByInstanceId(dInst), targetUnit, allBooks);
+                    {
+                        var donorBook = BookInventoryModel.Instance.GetBookByInstanceId(dInst);
+                        if (donorBook != null && !donorBook.IsLockByBluePrimary())
+                            VacateOwnedBook(donorBook, targetUnit, allBooks);
+                    }
                 }
             }
 
@@ -415,7 +432,7 @@ namespace RuinaCompanionBridge
                     if (unitIdx < 0 || unitIdx >= units.Count) continue;
 
                     var unit = units[unitIdx];
-                    if (unit == null) continue;
+                    if (unit == null || unit.IsLockUnit()) continue;
                     BookModel book;
                     if (unit.IsChangeItemLock())
                     {
@@ -430,7 +447,8 @@ namespace RuinaCompanionBridge
                         if (book != null && unit.bookItem != book)
                         {
                             bool redMistViolation = book.ClassInfo?.id != null && book.ClassInfo.id.id == 250022 && !unit.IsGebura();
-                            if (redMistViolation || book.IsFixedDeck())
+                            bool currentLockedBlue = unit.bookItem != null && unit.bookItem.IsLockByBluePrimary();
+                            if (redMistViolation || book.IsFixedDeck() || book.IsLockByBluePrimary() || currentLockedBlue)
                             {
                                 AutoBattleLog.Write("ApplySquadFromJson skipped illegal/fixed equip of book " + (book.ClassInfo?.id?.id ?? 0) + " onto unit " + unitIdx);
                                 book = unit.bookItem;
@@ -442,7 +460,7 @@ namespace RuinaCompanionBridge
                         }
                     }
 
-                    if (book == null) continue;
+                    if (book == null || book.IsLockByBluePrimary()) continue;
                     resolvedUnits.Add(new KeyValuePair<string, BookModel>(lb, book));
 
                     var donorInsts = ExtractIntArray(lb, "donor_instances");
@@ -461,13 +479,13 @@ namespace RuinaCompanionBridge
                             foreach (int dInst in donorInsts)
                             {
                                 var donor = BookInventoryModel.Instance.GetBookByInstanceId(dInst);
-                                if (donor == null || donor == book) continue;
+                                if (donor == null || donor == book || donor.IsLockByBluePrimary()) continue;
                                 if (allBooks != null)
                                 {
                                     for (int bi = 0; bi < allBooks.Count; bi++)
                                     {
                                         var other = allBooks[bi];
-                                        if (other == null || other == book) continue;
+                                        if (other == null || other == book || other.IsLockByBluePrimary()) continue;
                                         var eqRes = other.GetEquipedBookList(false);
                                         if (eqRes != null && eqRes.Contains(donor))
                                             other.UnEquipGivePassiveBook(donor, false);
@@ -581,7 +599,7 @@ namespace RuinaCompanionBridge
             {
                 string lb = entry.Key;
                 BookModel book = entry.Value;
-                if (book.IsFixedDeck() || book.IsDeckLocked())
+                if (book.IsFixedDeck() || book.IsDeckLocked() || book.IsLockByBluePrimary())
                 {
                     applied++;
                     continue;
@@ -595,8 +613,14 @@ namespace RuinaCompanionBridge
                     book.EmptyDeckToInventory();
                     for (int ci = 0; ci < cardIds.Count; ci++)
                     {
+                        if (cardIds[ci] <= 0) continue;
                         string pkg = ci < cardPkgs.Count ? cardPkgs[ci] : "";
                         var lorId = string.IsNullOrEmpty(pkg) ? new LorId(cardIds[ci]) : new LorId(pkg, cardIds[ci]);
+                        if (ItemXmlDataList.instance.GetCardItem(lorId, true) == null)
+                        {
+                            AutoBattleLog.Write("ApplySquad: skipped unknown card id " + lorId);
+                            continue;
+                        }
                         var eqState = book.AddCardFromInventoryToCurrentDeck(lorId);
                         if (eqState == CardEquipState.LackOfCards && allowBorrow)
                         {
@@ -608,7 +632,7 @@ namespace RuinaCompanionBridge
                                 {
                                     var ub = allBooks[bi];
                                     if (ub != null && ub != book && ub.owner == null && !targetBooks.Contains(ub)
-                                        && !ub.IsFixedDeck()
+                                        && !ub.IsFixedDeck() && !ub.IsLockByBluePrimary()
                                         && !(ub.IsMultiDeck() && ub.GetCurrentDeckIndex() != 0)
                                         && ub.MoveCardFromCurrentDeckToInventory(lorId))
                                     {
@@ -616,19 +640,22 @@ namespace RuinaCompanionBridge
                                     }
                                 }
                             }
-                            // 2. Scan non-participating idle floors' equipped books
+                            // 2. Scan non-participating idle floors' equipped books, or stage-locked units on target floors
                             if (!freed && allOpenedFloors != null)
                             {
                                 for (int fi = 0; fi < allOpenedFloors.Count && !freed; fi++)
                                 {
                                     var idleFloor = allOpenedFloors[fi];
-                                    if (idleFloor == null || targetFloors.Contains(idleFloor.Sephirah)) continue;
+                                    if (idleFloor == null) continue;
+                                    bool isTargetFloor = targetFloors.Contains(idleFloor.Sephirah);
                                     var idleUnits = idleFloor.GetUnitDataList();
                                     for (int ui = 0; ui < idleUnits.Count && !freed; ui++)
                                     {
-                                        var idleBook = idleUnits[ui]?.bookItem;
-                                        if (idleBook != null && idleBook != book
-                                            && !idleBook.IsFixedDeck()
+                                        var idleUnit = idleUnits[ui];
+                                        if (idleUnit == null || (isTargetFloor && !idleUnit.IsLockUnit())) continue;
+                                        var idleBook = idleUnit.bookItem;
+                                        if (idleBook != null && idleBook != book && !targetBooks.Contains(idleBook)
+                                            && !idleBook.IsFixedDeck() && !idleBook.IsLockByBluePrimary()
                                             && !(idleBook.IsMultiDeck() && idleBook.GetCurrentDeckIndex() != 0)
                                             && idleBook.MoveCardFromCurrentDeckToInventory(lorId))
                                             freed = true;
@@ -638,6 +665,43 @@ namespace RuinaCompanionBridge
                             if (freed)
                                 book.AddCardFromInventoryToCurrentDeck(lorId);
                         }
+                    }
+                    int unitIdx = ExtractJsonInt(lb, "unit_index", -1);
+                    int equippedCount = book.GetCardListFromCurrentDeck()?.Count ?? 0;
+                    if (cardIds.Count == 9 && equippedCount < 9)
+                    {
+                        AutoBattleLog.Write(
+                            "ApplySquadFromJson warning: book " + (book.ClassInfo?.id?.id ?? 0)
+                            + " on unit " + unitIdx + " equipped " + equippedCount + "/9 cards");
+                    }
+                    // Purple Tear (MultiDeck): populate stance decks 1..3 from extra_decks if provided, then return to deck 0.
+                    if (book.IsMultiDeck())
+                    {
+                        var extraDecks = ExtractArrayObjects(lb, "extra_decks");
+                        for (int di = 0; di < extraDecks.Count && di < 3; di++)
+                        {
+                            var eIds = ExtractIntArray(extraDecks[di], "card_ids");
+                            var ePkgs = ExtractStringArray(extraDecks[di], "card_pkgs");
+                            if (eIds.Count != 9) continue;
+                            book.ChangeDeck(di + 1);
+                            book.EmptyDeckToInventory();
+                            for (int ci = 0; ci < eIds.Count; ci++)
+                            {
+                                if (eIds[ci] <= 0) continue;
+                                string pkg = ci < ePkgs.Count ? ePkgs[ci] : "";
+                                var lorId = string.IsNullOrEmpty(pkg) ? new LorId(eIds[ci]) : new LorId(pkg, eIds[ci]);
+                                if (ItemXmlDataList.instance.GetCardItem(lorId, true) != null)
+                                    book.AddCardFromInventoryToCurrentDeck(lorId);
+                            }
+                            int stanceCount = book.GetCardListFromCurrentDeck()?.Count ?? 0;
+                            if (stanceCount < 9)
+                            {
+                                AutoBattleLog.Write(
+                                    "ApplySquadFromJson warning: Purple Tear stance " + (di + 1)
+                                    + " on unit " + unitIdx + " equipped " + stanceCount + "/9 cards");
+                            }
+                        }
+                        book.ChangeDeck(0);
                     }
                 }
                 applied++;
@@ -655,13 +719,16 @@ namespace RuinaCompanionBridge
             }
             catch { }
 
-            try
+            if (!BenchRunner.IsActive)
             {
-                SaveManager.Instance?.SavePlayData(saveSlot, false);
-            }
-            catch (Exception ex)
-            {
-                AutoBattleLog.Write("ApplySquadFromJson SavePlayData warning: " + ex.Message);
+                try
+                {
+                    SaveManager.Instance?.SavePlayData(saveSlot, false);
+                }
+                catch (Exception ex)
+                {
+                    AutoBattleLog.Write("ApplySquadFromJson SavePlayData warning: " + ex.Message);
+                }
             }
 
             AutoBattleLog.Write("ApplySquadFromJson applied=" + applied + " passives=" + appliedPassives + " floors=" + parsedSquads.Count + " slot=" + saveSlot);
@@ -740,15 +807,16 @@ namespace RuinaCompanionBridge
 
         private static void VacateOwnedBook(BookModel book, UnitDataModel exceptOwner, List<BookModel> allBooks)
         {
-            if (book == null) return;
+            if (book == null || book.IsLockByBluePrimary()) return;
             if (book.owner != null && book.owner != exceptOwner)
             {
                 var prevOwner = book.owner;
                 if (prevOwner.IsChangeItemLock() || book.IsFixedDeck())
                     return;
-                if (book.IsMultiDeck() && book.GetCurrentDeckIndex() != 0)
-                    book.ChangeDeck(0);
-                book.EmptyDeckToInventory();
+                if (book.IsMultiDeck())
+                    book.EmptyDeckToInventoryAll();
+                else
+                    book.EmptyDeckToInventory();
                 ClearBookDonors(book);
                 var fallback = prevOwner.defaultBook != null && prevOwner.defaultBook != book
                     ? prevOwner.defaultBook
@@ -761,7 +829,7 @@ namespace RuinaCompanionBridge
                 for (int i = 0; i < allBooks.Count; i++)
                 {
                     var other = allBooks[i];
-                    if (other == null || other == book) continue;
+                    if (other == null || other == book || other.IsLockByBluePrimary()) continue;
                     var eqRes = other.GetEquipedBookList(false);
                     if (eqRes != null && eqRes.Contains(book))
                         other.UnEquipGivePassiveBook(book, false);
@@ -779,12 +847,15 @@ namespace RuinaCompanionBridge
             return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", " ");
         }
 
-        private static string ExtractJsonString(string json, string key)
+        internal static string ExtractJsonString(string json, string key)
         {
-            var pat = "\"" + key + "\":\"";
+            var pat = "\"" + key + "\":";
             int idx = json.IndexOf(pat, StringComparison.Ordinal);
             if (idx < 0) return "";
-            int start = idx + pat.Length;
+            int p = idx + pat.Length;
+            while (p < json.Length && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) p++;
+            if (p >= json.Length || json[p] != '"') return "";
+            int start = p + 1;
             int end = json.IndexOf('"', start);
             return end > start ? json.Substring(start, end - start) : "";
         }
@@ -803,7 +874,7 @@ namespace RuinaCompanionBridge
             return def;
         }
 
-        private static int ExtractJsonInt(string json, string key, int def)
+        internal static int ExtractJsonInt(string json, string key, int def)
         {
             var pat = "\"" + key + "\":";
             int idx = json.IndexOf(pat, StringComparison.Ordinal);
@@ -816,13 +887,16 @@ namespace RuinaCompanionBridge
             return int.TryParse(json.Substring(start, p - start), out int v) ? v : def;
         }
 
-        private static List<int> ExtractIntArray(string json, string key)
+        internal static List<int> ExtractIntArray(string json, string key)
         {
             var res = new List<int>();
-            var pat = "\"" + key + "\":[";
+            var pat = "\"" + key + "\":";
             int idx = json.IndexOf(pat, StringComparison.Ordinal);
             if (idx < 0) return res;
             int p = idx + pat.Length;
+            while (p < json.Length && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) p++;
+            if (p >= json.Length || json[p] != '[') return res;
+            p++;
             int end = json.IndexOf(']', p);
             if (end <= p) return res;
             var slice = json.Substring(p, end - p);
