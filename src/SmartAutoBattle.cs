@@ -945,6 +945,7 @@ namespace RuinaCompanionBridge
             public int AliveRemnantCount;
             public bool IsBinahFinalFight;
             public bool IsHokmaFinalFight;
+            public BattleUnitModel HokmaLowestBpGuardian;
             public bool IsOzmaFight;
             public bool IsPlutoFight;
             public bool IsEileenFight;
@@ -964,6 +965,7 @@ namespace RuinaCompanionBridge
             public BattleUnitModel NihilUnit;
             public PassiveAbility_505500.Phase NihilPhase;
             public bool NihilStatuesAlive;
+            public bool NihilHasMatchingAlly;
             public bool IsCryingChildrenFight;
             public bool IsArgaliaFight;
             public bool IsPhilipEnsembleFight;
@@ -1865,6 +1867,15 @@ namespace RuinaCompanionBridge
                                                     continue;
                                             }
                                         }
+                                        if (bossCtx.IsGeburaFinalRedHood)
+                                        {
+                                            int gfEid = enemy.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                                            int gfAtk = CountAttackDice(card.GetBehaviourList());
+                                            if (gfEid == 9060511 && enemy.hp <= 75f && gfAtk > 0)
+                                                continue;
+                                            if (gfEid == 9060512 && enemy.hp <= 85f && gfAtk > 0)
+                                                continue;
+                                        }
                                         if (bossCtx.IsBinahFinalFight && (enemy.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9080521)
                                         {
                                             int eCard = thr?.CardData?.card?.GetID()?.id ?? 0;
@@ -2233,6 +2244,7 @@ namespace RuinaCompanionBridge
             {
                 float lowestPrisonHp = float.MaxValue;
                 float lowestRemnantHp = float.MaxValue;
+                int lowestGuardianBp = int.MaxValue;
                 bool hasGeburaRed = false;
                 bool hasGeburaWolf = false;
                 bool hasGeburaBigWolf = false;
@@ -2329,7 +2341,11 @@ namespace RuinaCompanionBridge
                         || eid == 9050541 || eid == 9050542 || eid == 9050543)
                         ctx.IsServantOfWrathFight = true;
                     else if (eid == 9080101 || eid == 9080511)
+                    {
                         ctx.IsBigBirdFight = true;
+                        if (eid == 9080511)
+                            ctx.IsBinahFinalFight = true;
+                    }
                     else if (eid == 9070551)
                         ctx.IsWizardFight = true;
                     else if (eid == 9090201 || eid == 9090202)
@@ -2351,7 +2367,15 @@ namespace RuinaCompanionBridge
                     {
                         ctx.IsHokmaFinalFight = true;
                         if (eid == 9090512 && !e.IsBreakLifeZero())
+                        {
                             ctx.HokmaGuardiansUnbroken = true;
+                            int gbp = e.breakDetail != null ? e.breakDetail.breakGauge : int.MaxValue;
+                            if (gbp < lowestGuardianBp)
+                            {
+                                lowestGuardianBp = gbp;
+                                ctx.HokmaLowestBpGuardian = e;
+                            }
+                        }
                     }
                     else if (eid == 9070541 || eid == 9070542)
                         ctx.IsOzmaFight = true;
@@ -2399,6 +2423,21 @@ namespace RuinaCompanionBridge
                             if (HasCustomBuf<PassiveAbility_602011.BattleUnitBuf_BigBadWolf_Eaten>(pAllies[ai]))
                             {
                                 ctx.GeburaFinalWolfEaten = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (ctx.IsJesterNihilFight && ctx.NihilUnit != null)
+                {
+                    var nAllies = BattleObjectManager.instance?.GetAliveList(Faction.Player);
+                    if (nAllies != null)
+                    {
+                        for (int ai = 0; ai < nAllies.Count; ai++)
+                        {
+                            if (IsAllyMatchingNihilPhase(nAllies[ai], ctx.NihilPhase))
+                            {
+                                ctx.NihilHasMatchingAlly = true;
                                 break;
                             }
                         }
@@ -2524,10 +2563,11 @@ namespace RuinaCompanionBridge
                         redPermanentRage = pr.IsLibrarianKilledWolf;
                         redTempBerserk = pr.IsBerserkMode;
                     }
-                    else if (plist[pi] is PassiveAbility_605111 prFinal)
+                    else if (plist[pi] is PassiveAbility_605111)
                     {
                         redUnit = e;
-                        redPermanentRage = prFinal.KilledWolf;
+                        redPermanentRage = HasCustomBuf<BattleUnitBuf_RedHoodFinal_Rage>(e);
+                        redTempBerserk = HasCustomBuf<BattleUnitBuf_RedHoodFinal_Berserk>(e);
                     }
                     else if (plist[pi] is PassiveAbility_601021 || plist[pi] is PassiveAbility_605121)
                     {
@@ -2938,8 +2978,13 @@ namespace RuinaCompanionBridge
                 // Even scenes: IsNullifyPower() is false NOW -> next scene has NullifyPower ACTIVE (safe to break Scale!).
                 if (!enemy.IsNullifyPower())
                 {
-                    if (effectiveIsClash)
+                    bool scaleAlreadyWon = intercepted != null
+                        && intercepted.TryGetValue(enemyIdx + ":" + enemySlot, out var scaleInt)
+                        && scaleInt.WinRatio >= 0.65f;
+                    if (effectiveIsClash && !scaleAlreadyWon)
                         score += effectiveWinRatio >= 0.65f ? 110f : (effectiveWinRatio >= 0.50f ? 65f : -40f);
+                    else if (effectiveIsClash && scaleAlreadyWon)
+                        score -= 90f;
                 }
                 else
                 {
@@ -3238,9 +3283,25 @@ namespace RuinaCompanionBridge
                     {
                         score += (enemyUnitId == 9080101 || enemyUnitId == 9080511) ? 260f : 60f;
                     }
-                    if (enemyUnitId == 9080511 && effectiveIsClash && (enemyCardId == 9908111 || enemyCardId == 9908114) && effectiveWinRatio >= 0.45f)
+                    if (enemyUnitId == 9080511 && effectiveIsClash)
                     {
-                        score += 120f;
+                        bool targetIsCharmed = threat?.TargetAlly != null
+                            && GetCustomBufStack<BattleUnitBuf_Final_BigBird_Charm>(threat.TargetAlly) > 0;
+                        bool targetInDanger = targetIsCharmed
+                            || (threat?.TargetAlly != null && (threat.TargetAlly.IsBreakLifeZero() || threat.TargetAlly.hp < 35f));
+                        bool isSalvation = enemyCardId == 9908111 || enemyCardId == 9908114;
+                        bool isBiteOff = enemyCardId == 9908113 && targetInDanger;
+                        bool isBinahNullify = cardXmlId == 607204 || cardXmlId == 607201 || cardXmlId == 9908131;
+                        if (isSalvation && isBinahNullify)
+                            score += 560f;
+                        else if (!allyCharmed && (isSalvation || isBiteOff || targetIsCharmed))
+                            score += (effectiveWinRatio >= 0.65f || isBinahNullify) ? 480f : 260f;
+                        else if (isSalvation && effectiveWinRatio >= 0.45f)
+                            score += 120f;
+                    }
+                    if (IncomingMassHasCard(incomingMassList, 9908114))
+                    {
+                        score += 180f;
                     }
                     if (allyCharmed && (enemyUnitId == 9080101 || enemyUnitId == 9080511))
                     {
@@ -3358,22 +3419,39 @@ namespace RuinaCompanionBridge
                 {
                     // Never kill Crimson Scar (9060511) while Wolf lives (instant party wipe),
                     // and never deal the killing blow to Wolf (9060512) so Crimson Scar does not enter Rage.
+                    // Always allow pure-defensive cards and safe chips on Crimson Scar (>75 HP) during Mass turns.
+                    bool incomingScarMass = IncomingMassHasCard(incomingMassList, 9906105)
+                        || IncomingMassHasCard(incomingMassList, 9906106)
+                        || IncomingMassHasCard(incomingMassList, 9906114);
+                    int atkCount = CountAttackDice(dice);
                     if (enemyUnitId == 9060511)
-                        return HardVetoScore;
+                    {
+                        if (atkCount > 0 && (enemy.hp <= 75f || avgHpDmg >= estRemainingHp - 20f))
+                            return HardVetoScore;
+                        if (incomingScarMass)
+                            score += atkCount == 0 ? 110f : 35f;
+                        else
+                            score -= 120f;
+                    }
                     if (enemyUnitId == 9060512)
                     {
                         int wolfBurn = enemy.bufListDetail != null ? GetStack(enemy, KeywordBuf.Burn) : 0;
                         int wolfBleed = enemy.bufListDetail != null ? GetStack(enemy, KeywordBuf.Bleeding) : 0;
                         float wolfDot = wolfBurn + wolfBleed * 0.5f;
                         float wolfAfter = estRemainingHp - wolfDot;
-                        bool wouldKillWolf = wolfAfter <= 45f || avgHpDmg >= wolfAfter;
+                        bool wouldKillWolf = wolfAfter <= 80f || (wolfAfter - avgHpDmg) <= 65f || enemy.hp <= 85f;
                         if (wouldKillWolf)
                         {
-                            if (!effectiveIsClash)
+                            if (atkCount > 0)
                                 return HardVetoScore;
-                            score -= 350f;
+                            if (incomingScarMass)
+                                score += 90f;
                         }
-                        else if (effectiveIsClash && enemy.hp > 60f
+                        else if (enemy.hp <= 140f && HasBleedOrBurnSignal(card))
+                        {
+                            score -= 120f;
+                        }
+                        else if (effectiveIsClash && enemy.hp > 85f
                             && (threat?.TargetAlly?.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9060511)
                         {
                             score += 90f;
@@ -3388,12 +3466,24 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsChesedFinalLumberjack)
                 {
-                    if (enemyUnitId == 9070522 && (!effectiveIsClash || enemyCardId == 9907221))
-                        return HardVetoScore;
+                    // PassiveAbility_705211 grants Logging +Power equal to target's unspent Light; spend down to 0.
+                    int remLight = Math.Max(0, simLight - cost);
+                    if (remLight == 0)
+                        score += 180f;
+                    else if (remainingOpenDice <= 2)
+                        score -= 45f * remLight;
+                    else
+                        score -= 18f * remLight;
+
+                    if (enemyUnitId == 9070522 && !effectiveIsClash && !alreadyDoomed)
+                        score += 65f;
+                    if (effectiveIsClash && enemyUnitId == 9070521 && effectiveWinRatio >= 0.40f)
+                        score += 180f + (threat?.TargetAlly != null ? 60f : 0f);
                     if (effectiveIsClash && enemyUnitId == 9070521 && enemyCardId == 9907215)
                     {
-                        if (effectiveWinRatio >= 0.45f)
-                            score += 220f + effectiveWinRatio * 180f;
+                        bool targetingTree = (threat?.TargetAlly?.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9070522;
+                        if (effectiveWinRatio >= 0.40f)
+                            score += (targetingTree ? 380f : 260f) + effectiveWinRatio * 180f;
                         else if (effectiveWinRatio < 0.35f)
                             score -= 120f;
                     }
@@ -3498,7 +3588,8 @@ namespace RuinaCompanionBridge
                     }
                     else if (enemyUnitId == 9090201 && !alreadyDoomed)
                     {
-                        score += enemy.IsBreakLifeZero() ? 160f : 95f;
+                        bool bossKillable = enemy.hp <= 65f || GetCustomBufStack<BattleUnitBuf_Silence_TimeOut>(enemy) > 0;
+                        score += bossKillable ? 340f : (enemy.IsBreakLifeZero() ? 160f : 95f);
                     }
                 }
 
@@ -3510,9 +3601,14 @@ namespace RuinaCompanionBridge
                         bool beakAtkCard = enemyCardId == 9908211 || enemyCardId == 9908213 || enemyCardId == 9908214;
                         if (effectiveIsClash && CountAttackDice(dice) > 0 && beakAtkCard)
                             return HardVetoScore;
+                        else if (effectiveIsClash && CountAttackDice(dice) == 0 && (enemyCardId == 9908213 || enemyCardId == 9908214)
+                            && threat?.TargetAlly != null && threat.TargetAlly.hp < threat.TargetAlly.MaxHp * 0.6f)
+                        {
+                            score += 180f;
+                        }
                         else if (!effectiveIsClash && !alreadyDoomed)
                         {
-                            score += 260f + avgHpDmg * 2.5f + avgBpDmg * 1.5f;
+                            score += 260f + avgHpDmg * 2.5f + avgBpDmg * 2.5f;
                             if (enemy.hp <= 100f || enemy.IsBreakLifeZero())
                                 score += 120f;
                         }
@@ -3521,8 +3617,15 @@ namespace RuinaCompanionBridge
                     {
                         // Immortal Keepers revive after 3 turns: allow winning clashes against attacks, avoid unopposed waste.
                         bool keeperAtkCard = enemyCardId == 9908221 || enemyCardId == 9908222 || enemyCardId == 9908223;
-                        if (effectiveIsClash && keeperAtkCard && effectiveWinRatio >= 0.5f)
-                            score += 15f;
+                        if (effectiveIsClash && keeperAtkCard && effectiveWinRatio >= 0.45f)
+                        {
+                            score += 95f;
+                            if (threat?.TargetAlly != null
+                                && (threat.TargetAlly.IsBreakLifeZero() || threat.TargetAlly.hp < threat.TargetAlly.MaxHp * 0.5f))
+                            {
+                                score += 85f;
+                            }
+                        }
                         else if (!effectiveIsClash)
                             score -= 140f;
                     }
@@ -3571,24 +3674,38 @@ namespace RuinaCompanionBridge
                         return HardVetoScore;
                     }
                     var tAlly = threat?.TargetAlly;
-                    if (effectiveIsClash && tAlly != null && tAlly.UnitData?.unitData != null
-                        && tAlly.UnitData.unitData.isSephirah && tAlly.hp < tAlly.MaxHp * 0.7f)
+                    if (effectiveIsClash && tAlly != null)
                     {
-                        score += 110f;
+                        if (tAlly.UnitData?.unitData != null
+                            && tAlly.UnitData.unitData.isSephirah && tAlly.hp < tAlly.MaxHp * 0.7f)
+                        {
+                            score += 110f;
+                        }
+                        if (tAlly.IsBreakLifeZero() || tAlly.hp < tAlly.MaxHp * 0.55f
+                            || (tAlly.breakDetail != null && tAlly.breakDetail.breakGauge < 20))
+                        {
+                            score += 140f;
+                        }
                     }
                     bool isImmortalApostle = enemyUnitId == 9090512 || enemyUnitId == 9090514 || enemyUnitId == 9090515;
-                    if (isImmortalApostle && (enemy.IsBreakLifeZero() || enemy.hp <= 1f) && !effectiveIsClash)
+                    if ((isImmortalApostle && (enemy.IsBreakLifeZero() || enemy.hp <= 1f) && !effectiveIsClash)
+                        || (enemyUnitId == 9090513 && enemy.hp <= 1f && !effectiveIsClash))
                     {
                         score -= 150f;
                     }
                     else if (enemyUnitId == 9090512 && !enemy.IsBreakLifeZero())
                     {
                         int gBreak = enemy.breakDetail != null ? enemy.breakDetail.breakGauge : 999;
-                        score += 280f + avgBpDmg * 3.0f + (gBreak <= 40 ? 120f : 0f);
+                        score += 280f + avgBpDmg * 3.0f + (gBreak <= 40 ? 120f : 0f)
+                            + (enemy == bossCtx.HokmaLowestBpGuardian ? 140f : 0f);
                     }
-                    else if (enemyUnitId == 9090521 && (!bossCtx.HokmaGuardiansUnbroken || enemy.IsBreakLifeZero()))
+                    else if (enemyUnitId == 9090521)
                     {
-                        score += 180f + avgHpDmg * 1.5f;
+                        // PassiveAbility_9055121: 9909112 (Rise and Serve Me) is scripted Phase 4 transition — do not waste clashes on it.
+                        if (effectiveIsClash && enemyCardId == 9909113 && effectiveWinRatio >= 0.45f)
+                            score += 220f;
+                        if (!bossCtx.HokmaGuardiansUnbroken || enemy.IsBreakLifeZero())
+                            score += 180f + avgHpDmg * 1.5f;
                     }
                     else if ((enemyUnitId == 9090513 || enemyUnitId == 9090514 || enemyUnitId == 9090515)
                         && !enemy.IsBreakLifeZero() && !alreadyDoomed && !bossCtx.HokmaGuardiansUnbroken)
@@ -3708,7 +3825,7 @@ namespace RuinaCompanionBridge
                         {
                             if (allyMatchesPhase && bossCtx.NihilPhase != PassiveAbility_505500.Phase.NIHIL)
                                 score += 55f;
-                            else if (!allyMatchesPhase && effectiveIsClash && bossCtx.NihilPhase != PassiveAbility_505500.Phase.GREED)
+                            else if (!allyMatchesPhase && effectiveIsClash && bossCtx.NihilPhase != PassiveAbility_505500.Phase.GREED && bossCtx.NihilHasMatchingAlly)
                             {
                                 // Never feed -5 Power clashes into Nihil's HATRED Arcana Slave counter or DESPAIR phase.
                                 if (bossCtx.NihilPhase == PassiveAbility_505500.Phase.HATRED)
@@ -3836,7 +3953,8 @@ namespace RuinaCompanionBridge
                     bool isWoodsman = UnitHasPassive<PassiveAbility_702011>(enemy) || UnitHasPassive<PassiveAbility_702012>(enemy);
                     if (isWoodsman)
                     {
-                        int warmStacks = GetCustomBufStack<BattleUnitBuf_Lumberjack_WarmHeart>(enemy);
+                        int warmStacks = GetCustomBufStack<BattleUnitBuf_Lumberjack_WarmHeart>(enemy)
+                            + GetCustomBufStack<BattleUnitBuf_Lumberjack_WarmHeart_Final>(enemy);
                         if (warmStacks == 0 && !invHp && !alreadyDoomed)
                             score += 35f;
                     }
@@ -4707,7 +4825,8 @@ namespace RuinaCompanionBridge
                 }
             }
 
-            int warmHeart = GetCustomBufStack<BattleUnitBuf_Lumberjack_WarmHeart>(unit);
+            int warmHeart = GetCustomBufStack<BattleUnitBuf_Lumberjack_WarmHeart>(unit)
+                + GetCustomBufStack<BattleUnitBuf_Lumberjack_WarmHeart_Final>(unit);
             if (warmHeart > 0)
                 mod += warmHeart * 0.5f;
             if (unit.IsHalfPower() && mod > 0f)
