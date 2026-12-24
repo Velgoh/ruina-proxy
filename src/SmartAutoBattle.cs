@@ -656,6 +656,8 @@ namespace RuinaCompanionBridge
                 }
                 if (spec.affection == CardAffection.Team)
                     score += 12f;
+                else if (spec.affection == CardAffection.All)
+                    score -= 120f;
             }
             var dice = card.GetBehaviourList();
             float maxAvg = 0f;
@@ -680,6 +682,8 @@ namespace RuinaCompanionBridge
                 string ls = script.ToLowerInvariant();
                 if (ls.Contains("singingmachine"))
                     score -= 60f;
+                if (ls.Contains("wrathego"))
+                    score -= 120f;
                 if (ls.Contains("team") || ls.Contains("heal") || ls.Contains("recover") || ls.Contains("draw") || ls.Contains("all"))
                     score += 8f;
             }
@@ -926,11 +930,13 @@ namespace RuinaCompanionBridge
             public bool IsYanFight;
             public bool IsPurpleTearFight;
             public bool IsServantOfWrathFight;
+            public bool HasFatalDespairSwords;
             public bool IsBigBirdFight;
             public bool IsPunishingBirdFight;
             public BattleUnitModel PunishingBirdUnit;
             public int PunishingBirdIndex = -1;
             public bool PunishingBirdEnraged;
+            public bool PunishingBirdKeepersAlive;
             public BattleUnitModel AllyHoldingSmallBirdEvade;
             public bool IsWayBackHomeFight;
             public bool IsWizardFight;
@@ -1056,6 +1062,32 @@ namespace RuinaCompanionBridge
             for (int i = 0; i < dice.Count; i++)
             {
                 if (dice[i] != null && dice[i].Type == BehaviourType.Standby)
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool CardHasCounterAttackDie(BattleDiceCardModel card)
+        {
+            var dice = card?.GetBehaviourList();
+            if (dice == null) return false;
+            for (int i = 0; i < dice.Count; i++)
+            {
+                var d = dice[i];
+                if (d != null && d.Type == BehaviourType.Standby
+                    && d.Detail != BehaviourDetail.Guard && d.Detail != BehaviourDetail.Evasion)
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool AllyTargetedByPunishingBird(BattleUnitModel ally, BattleUnitModel birdUnit, List<EnemyThreat> threats)
+        {
+            if (ally == null || birdUnit == null || threats == null) return false;
+            for (int i = 0; i < threats.Count; i++)
+            {
+                var thr = threats[i];
+                if (thr != null && thr.Enemy == birdUnit && thr.TargetAlly == ally)
                     return true;
             }
             return false;
@@ -1190,6 +1222,15 @@ namespace RuinaCompanionBridge
             var bossCtx = BuildBossCombatContext(activeStageId, scCtx, enemies, redUnit, wolfUnit);
             if (bossCtx.IsPunishingBirdFight)
             {
+                for (int ei = 0; ei < enemies.Count; ei++)
+                {
+                    var e = enemies[ei];
+                    if (e != null && !e.IsKnockout() && UnitHasPassive<PassiveAbility_802021>(e))
+                    {
+                        bossCtx.PunishingBirdKeepersAlive = true;
+                        break;
+                    }
+                }
                 if (bossCtx.PunishingBirdUnit != null)
                 {
                     bossCtx.PunishingBirdIndex = enemies.IndexOf(bossCtx.PunishingBirdUnit);
@@ -1203,20 +1244,38 @@ namespace RuinaCompanionBridge
                         }
                     }
                 }
+                // Prefer the highest-HP non-staggered ally holding Forest Keeper's Lock (980224).
+                BattleUnitModel bestUnstagHolder = null;
+                BattleUnitModel bestAnyHolder = null;
                 for (int ai = 0; ai < allies.Count; ai++)
                 {
                     var a = allies[ai];
                     var h = a?.allyCardDetail?.GetHand();
                     if (a == null || a.IsKnockout() || h == null) continue;
+                    bool holdsLock = false;
                     for (int hi = 0; hi < h.Count; hi++)
                     {
                         if ((h[hi]?.GetID()?.id ?? 0) == 980224)
                         {
-                            bossCtx.AllyHoldingSmallBirdEvade = a;
+                            holdsLock = true;
                             break;
                         }
                     }
-                    if (bossCtx.AllyHoldingSmallBirdEvade != null) break;
+                    if (!holdsLock) continue;
+                    if (bestAnyHolder == null || a.hp > bestAnyHolder.hp)
+                        bestAnyHolder = a;
+                    if (!a.IsBreakLifeZero() && (bestUnstagHolder == null || a.hp > bestUnstagHolder.hp))
+                        bestUnstagHolder = a;
+                }
+                bossCtx.AllyHoldingSmallBirdEvade = bestUnstagHolder ?? bestAnyHolder;
+            }
+            for (int ti = 0; ti < threats.Count; ti++)
+            {
+                int tid = threats[ti]?.CardData?.card?.GetID()?.id ?? 0;
+                if (tid == 9905215 || tid == 9905216 || tid == 9905217)
+                {
+                    bossCtx.HasFatalDespairSwords = true;
+                    break;
                 }
             }
             int roundNum = scCtx != null ? scCtx.RoundTurn : 0;
@@ -1617,8 +1676,17 @@ namespace RuinaCompanionBridge
                             // Xiao Reverse Scale Counter-Die Guard: never leave a Counter/Standby die on an ally targeted by Reverse Scale during NullifyPower.
                             if (bossCtx.IsXiaoFight && AllyTargetedByNullifiedReverseScale(ally, threats) && CardHasStandbyDie(card))
                                 continue;
+                            // Punishing Bird (208002): Counter-Attack dice trigger +50 Power retaliation against Peck/Punishment!.
+                            if (bossCtx.IsPunishingBirdFight && AllyTargetedByPunishingBird(ally, bossCtx.PunishingBirdUnit, threats) && CardHasCounterAttackDie(card))
+                                continue;
+                            // Never fire indiscriminate team-kill E.G.O. (e.g. Blind Rage / CardAffection.All) while teammates are alive.
+                            if (spec != null && spec.affection == CardAffection.All && allies.Count > 1)
+                                continue;
                             bool repeatedForTeddy = avoidRepeatCard && cardXmlId != 0 && (cardXmlId == st.PrevCardId || st.UsedCardXmlIds.Contains(cardXmlId));
                             bool isMass = spec != null && (spec.Ranged == CardRange.FarArea || spec.Ranged == CardRange.FarAreaEach);
+                            // Tiphereth Phase 2 Fatal swords (9905215-9905217): Mass Attacks stagger them before clashes stick all 3.
+                            if (bossCtx.HasFatalDespairSwords && isMass)
+                                continue;
                             if (incomingMass != null && isMass)
                                 continue;
                             if (cand.IsEgo && isMass)
@@ -1756,7 +1824,13 @@ namespace RuinaCompanionBridge
                                     continue;
                                 if (bossCtx.IsXiaoFight && AllyTargetedByNullifiedReverseScale(ally, threats) && CardHasStandbyDie(card))
                                     continue;
+                                if (bossCtx.IsPunishingBirdFight && AllyTargetedByPunishingBird(ally, bossCtx.PunishingBirdUnit, threats) && CardHasCounterAttackDie(card))
+                                    continue;
+                                if (spec != null && spec.affection == CardAffection.All && allies.Count > 1)
+                                    continue;
                                 bool isMass = spec != null && (spec.Ranged == CardRange.FarArea || spec.Ranged == CardRange.FarAreaEach);
+                                if (bossCtx.HasFatalDespairSwords && isMass)
+                                    continue;
                                 for (int ei = 0; ei < enemies.Count; ei++)
                                 {
                                     var enemy = enemies[ei];
@@ -1783,11 +1857,19 @@ namespace RuinaCompanionBridge
                                                 continue;
                                             if (enemy == bossCtx.PunishingBirdUnit)
                                             {
+                                                if (bossCtx.PunishingBirdKeepersAlive)
+                                                    continue;
                                                 if (isClash && CountAttackDice(card.GetBehaviourList()) > 0 && cardXmlId != 980224)
                                                     continue;
                                                 if (!isClash && ally != bossCtx.AllyHoldingSmallBirdEvade)
                                                     continue;
                                             }
+                                        }
+                                        if (bossCtx.IsBinahFinalFight && (enemy.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9080521)
+                                        {
+                                            int eCard = thr?.CardData?.card?.GetID()?.id ?? 0;
+                                            if (isClash && CountAttackDice(card.GetBehaviourList()) > 0 && (eCard == 9908211 || eCard == 9908213 || eCard == 9908214))
+                                                continue;
                                         }
                                         if (bossCtx.IsWayBackHomeFight && (enemy.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9070301)
                                             continue;
@@ -2170,7 +2252,7 @@ namespace RuinaCompanionBridge
                                 ctx.IsSnowQueenFight = true;
                             else if (p is PassiveAbility_503011 || p is PassiveAbility_503021)
                                 ctx.IsKingOfGreedFight = true;
-                            else if (p is PassiveAbility_701011)
+                            else if (p is PassiveAbility_701011 || p is PassiveAbility_705111)
                                 ctx.IsScarecrowFight = true;
                             else if (p is PassiveAbility_702011)
                                 ctx.IsWoodsmanFight = true;
@@ -2649,7 +2731,8 @@ namespace RuinaCompanionBridge
             int enemyCardId = threat?.CardData?.card?.GetID()?.id ?? 0;
             int enemyUnitId = enemy.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
             bool isRedMistEgoActive = bossCtx != null && bossCtx.IsRedMistFight && UnitHasPassive<PassiveAbility_250422>(enemy);
-            int extraFoeClashMod = (bossCtx != null && bossCtx.IsScarecrowFight && enemyCardId == 901901 && cardXmlId != 901902) ? 4 : 0;
+            int extraFoeClashMod = (bossCtx != null && bossCtx.IsScarecrowFight
+                && ((enemyCardId == 901901 && cardXmlId != 901902) || (enemyCardId == 9907115 && cardXmlId != 9907125))) ? 4 : 0;
             if (bossCtx != null && bossCtx.IsWoodsmanFight && UnitHasPassive<PassiveAbility_702012>(enemy))
                 extraFoeClashMod += Math.Max(0, simLight - cost);
             if (bossCtx != null && bossCtx.IsPunishingBirdFight && UnitHasPassive<PassiveAbility_802021>(enemy) && threat != null && threat.Speed > mySpeed)
@@ -3153,11 +3236,15 @@ namespace RuinaCompanionBridge
                     }
                     if (cardXmlId == 902708 || cardXmlId == 9908131)
                     {
-                        score += (enemyUnitId == 9080101 || enemyUnitId == 9080511) ? 240f : 60f;
+                        score += (enemyUnitId == 9080101 || enemyUnitId == 9080511) ? 260f : 60f;
+                    }
+                    if (enemyUnitId == 9080511 && effectiveIsClash && (enemyCardId == 9908111 || enemyCardId == 9908114) && effectiveWinRatio >= 0.45f)
+                    {
+                        score += 120f;
                     }
                     if (allyCharmed && (enemyUnitId == 9080101 || enemyUnitId == 9080511))
                     {
-                        score += enemyCardId == 902702 ? 120f : 55f;
+                        score += (enemyCardId == 902702 || enemyCardId == 9908111 || enemyCardId == 9908114) ? 140f : 55f;
                     }
                     else if (threat != null && threat.TargetAlly != null
                         && (GetCustomBufStack<BattleUnitBuf_BigBird_Charm>(threat.TargetAlly) > 0
@@ -3197,13 +3284,13 @@ namespace RuinaCompanionBridge
                             return HardVetoScore;
                         if (!effectiveIsClash)
                         {
-                            if (ally == bossCtx.AllyHoldingSmallBirdEvade
+                            if (!bossCtx.PunishingBirdKeepersAlive
+                                && ally == bossCtx.AllyHoldingSmallBirdEvade
                                 && !bossCtx.PunishingBirdEnraged
                                 && !smallBirdBaited
-                                && CountAttackDice(dice) > 0
-                                && cost <= 2)
+                                && CountAttackDice(dice) > 0)
                             {
-                                score += 160f - cost * 15f;
+                                score += 160f - cost * 15f + (avgHpDmg >= 3f ? 25f : 0f) - (cardXmlId == 607202 ? 40f : 0f);
                             }
                             else
                             {
@@ -3213,7 +3300,19 @@ namespace RuinaCompanionBridge
                     }
                     else if (UnitHasPassive<PassiveAbility_802021>(enemy) && !alreadyDoomed)
                     {
-                        score += 85f;
+                        if (effectiveIsClash && enemyCardId == 980221)
+                        {
+                            if (effectiveWinRatio >= 0.45f)
+                                score += 140f;
+                            else if (effectiveWinRatio < 0.4f)
+                                score -= 20f;
+                            else
+                                score += 85f;
+                        }
+                        else
+                        {
+                            score += 85f;
+                        }
                         bool isLowestKeeper = true;
                         if (enemies != null)
                         {
@@ -3228,8 +3327,30 @@ namespace RuinaCompanionBridge
                                 }
                             }
                         }
-                        if (isLowestKeeper)
-                            score += 35f;
+                        if (isLowestKeeper && !(effectiveIsClash && enemyCardId == 980221 && effectiveWinRatio < 0.4f))
+                            score += 110f;
+                        // Protect staggered teammates or anyone carrying Forest Keeper's Lock (980224) so no Lock is ever lost.
+                        if (effectiveIsClash && threat?.TargetAlly != null && effectiveWinRatio >= 0.45f)
+                        {
+                            bool protectTarget = threat.TargetAlly.IsBreakLifeZero();
+                            if (!protectTarget)
+                            {
+                                var thHand = threat.TargetAlly.allyCardDetail?.GetHand();
+                                if (thHand != null)
+                                {
+                                    for (int hi = 0; hi < thHand.Count; hi++)
+                                    {
+                                        if ((thHand[hi]?.GetID()?.id ?? 0) == 980224)
+                                        {
+                                            protectTarget = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if (protectTarget)
+                                score += 140f;
+                        }
                     }
                 }
 
@@ -3270,7 +3391,12 @@ namespace RuinaCompanionBridge
                     if (enemyUnitId == 9070522 && (!effectiveIsClash || enemyCardId == 9907221))
                         return HardVetoScore;
                     if (effectiveIsClash && enemyUnitId == 9070521 && enemyCardId == 9907215)
-                        score += 220f + effectiveWinRatio * 180f;
+                    {
+                        if (effectiveWinRatio >= 0.45f)
+                            score += 220f + effectiveWinRatio * 180f;
+                        else if (effectiveWinRatio < 0.35f)
+                            score -= 120f;
+                    }
                 }
 
                 if (bossCtx.IsWayBackHomeFight)
@@ -3383,7 +3509,7 @@ namespace RuinaCompanionBridge
                         // PassiveAbility_805211 grants Beak +50 Power in Attack-vs-Attack clashes; burst unopposed instead.
                         bool beakAtkCard = enemyCardId == 9908211 || enemyCardId == 9908213 || enemyCardId == 9908214;
                         if (effectiveIsClash && CountAttackDice(dice) > 0 && beakAtkCard)
-                            score -= 260f;
+                            return HardVetoScore;
                         else if (!effectiveIsClash && !alreadyDoomed)
                         {
                             score += 260f + avgHpDmg * 2.5f + avgBpDmg * 1.5f;
@@ -3393,12 +3519,32 @@ namespace RuinaCompanionBridge
                     }
                     else if (enemyUnitId == 9080522)
                     {
-                        // Immortal Keepers revive after 3 turns; avoid wasting actions on them.
-                        score -= effectiveIsClash ? 120f : 180f;
+                        // Immortal Keepers revive after 3 turns: allow winning clashes against attacks, avoid unopposed waste.
+                        bool keeperAtkCard = enemyCardId == 9908221 || enemyCardId == 9908222 || enemyCardId == 9908223;
+                        if (effectiveIsClash && keeperAtkCard && effectiveWinRatio >= 0.5f)
+                            score += 15f;
+                        else if (!effectiveIsClash)
+                            score -= 140f;
                     }
                     else if ((enemyUnitId == 9080512 || enemyUnitId == 9080532) && !alreadyDoomed)
                     {
-                        score += 55f;
+                        score += 65f;
+                        if (enemies != null)
+                        {
+                            bool isLowest = true;
+                            for (int ki = 0; ki < enemies.Count; ki++)
+                            {
+                                var ke = enemies[ki];
+                                int keId = ke?.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                                if (ke != null && !ke.IsKnockout() && ke != enemy && keId == enemyUnitId && ke.hp < enemy.hp)
+                                {
+                                    isLowest = false;
+                                    break;
+                                }
+                            }
+                            if (isLowest)
+                                score += 85f;
+                        }
                     }
                     else if (enemyUnitId == 9080531)
                     {
@@ -3418,8 +3564,12 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsHokmaFinalFight)
                 {
-                    if (cardXmlId == 9909999 && enemyUnitId == 9090521)
-                        score += 500f;
+                    if (cardXmlId == 9909999)
+                    {
+                        if (enemyUnitId == 9090521)
+                            return 700f;
+                        return HardVetoScore;
+                    }
                     var tAlly = threat?.TargetAlly;
                     if (effectiveIsClash && tAlly != null && tAlly.UnitData?.unitData != null
                         && tAlly.UnitData.unitData.isSephirah && tAlly.hp < tAlly.MaxHp * 0.7f)
@@ -3503,13 +3653,29 @@ namespace RuinaCompanionBridge
                     }
                 }
 
-                if (bossCtx.IsMosbFinalFight && (enemyUnitId == 9060534 || enemyUnitId == 9060535) && !alreadyDoomed)
+                if (bossCtx.IsMosbFinalFight)
                 {
-                    // Kill Melted Corpses before Mountain of Smiling Bodies eats them (PassiveAbility_605301 heals 30% HP on ally kill).
-                    score += 70f;
+                    if ((enemyUnitId == 9060534 || enemyUnitId == 9060535) && !alreadyDoomed)
+                    {
+                        // Kill Melted Corpses before Mountain of Smiling Bodies eats them (PassiveAbility_605301 heals 30% HP on ally kill).
+                        score += 90f;
+                    }
+                    else if (effectiveIsClash && effectiveWinRatio >= 0.5f)
+                    {
+                        if (enemyCardId == 9906301 || enemyCardId == 9906302)
+                            score += 75f;
+                        else if (enemyCardId == 9906305)
+                            score += 85f;
+                    }
                 }
 
-                // Tiphereth Realization Phase 2: Knight of Despair — stagger blessed sword, then burst targetable knight.
+                // Tiphereth Realization Phase 2: Knight of Despair — stagger blessed sword, stick 3 Fatal swords via clash, then burst targetable knight.
+                if (bossCtx.HasFatalDespairSwords && isMass)
+                    return HardVetoScore;
+                if (effectiveIsClash && (enemyCardId == 9905215 || enemyCardId == 9905216 || enemyCardId == 9905217))
+                {
+                    score += 180f + effectiveWinRatio * 120f;
+                }
                 if (enemy.bufListDetail?.GetActivatedBuf(KeywordBuf.KnightOfDespairBlessing) != null
                     && !enemy.IsBreakLifeZero() && !alreadyDoomed)
                 {
@@ -3618,13 +3784,13 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsScarecrowFight)
                 {
-                    if (cardXmlId == 901902)
+                    if (cardXmlId == 901902 || cardXmlId == 9907125)
                     {
-                        if (!effectiveIsClash || enemyCardId != 901901)
+                        if (!effectiveIsClash || (enemyCardId != 901901 && enemyCardId != 9907115 && enemyCardId != 9907124 && enemyCardId != 9907123))
                             return HardVetoScore;
-                        return 260f;
+                        return enemyCardId == 9907115 || enemyCardId == 901901 ? 320f : 260f;
                     }
-                    if (effectiveIsClash && (enemyCardId == 901904 || enemyCardId == 901905)
+                    if (effectiveIsClash && (enemyCardId == 901904 || enemyCardId == 901905 || enemyCardId == 9907124 || enemyCardId == 9907123)
                         && allyWisdomCount == 0 && effectiveWinRatio >= 0.60f)
                     {
                         score += 22f;
