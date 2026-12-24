@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.0 (2026-12-24)
+
+- **Punishing Bird (`208002`) Fix:** Prevents librarians holding *Forest Keeper's Lock* (`#980224`) from playing hand-discarding pages (e.g., *Shock Round*, Thumb bullets) that destroy the Lock, allows any non-staggered Lock holder to bait Punishing Bird unopposed, and avoids reckless low-HP baits.
+- **Public-User `0Harmony.dll` Isolation:** Normal-mode launches without `RUINA_BENCH_CONFIG` never load or JIT `HarmonyLib` (`AttachBenchRunner` and `BenchSafetyPatches.Install` isolated with `MethodImplOptions.NoInlining`).
+- **Full Ch.1–Ch.7 Automation & Boss Handlers:** Expanded combat AI and realization/endgame handlers including *Price of Silence* copy-veto, *Gebura* / *Binah* / *Hokma* realizations, *Jester of Nihil*, *Crying Children*, *Argalia*, *Philip*, *Ozma*, *Pluto*, and *Eileen*, plus team-kill E.G.O. and fatal Mass Attack vetoes.
+- **Bridge Version Sync (`0.3.0`):** Updated `BridgeBehaviour.BridgeVersion` to `0.3.0` to match `ruina-prescript`'s `EXPECTED_BRIDGE_VERSION = "0.3.0"`.
+- **1-Click Installer (`install.ps1`):** Auto-detects Steam `Library Of Ruina` via registry and `libraryfolders.vdf`, supports `-GameDir` override and `-Uninstall`, cleans up legacy `Mods/` installs, and leaves user saves untouched.
+- **Dynamic Steam Path & Log Rotation:** Build script and installer resolve Steam libraries dynamically; combat log rotates at 2 MB to `%LOCALAPPDATA%\ruina-companion\logs\autobattle.prev.log`.
+
 ## v1.0.0 (2026-12-17)
 
 - Standalone Unity Doorstop v4 (x64) smart auto-battler for *Library of Ruina* (`GlobalGameManager.WithMods` remains `false`).

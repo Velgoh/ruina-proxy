@@ -1095,6 +1095,39 @@ namespace RuinaCompanionBridge
             return false;
         }
 
+        private static bool AllyHoldsSmallBirdLock(BattleUnitModel ally)
+        {
+            var hand = ally?.allyCardDetail?.GetHand();
+            if (hand == null) return false;
+            for (int i = 0; i < hand.Count; i++)
+            {
+                if ((hand[i]?.GetID()?.id ?? 0) == 980224)
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool CardMayDiscardHand(BattleDiceCardModel card)
+        {
+            if (card == null) return false;
+            string cardScript = card.XmlData?.Script;
+            if (!string.IsNullOrEmpty(cardScript)
+                && (cardScript.IndexOf("discard", StringComparison.OrdinalIgnoreCase) >= 0
+                    || cardScript.IndexOf("thumbbullet", StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+            var dice = card.GetBehaviourList();
+            if (dice != null)
+            {
+                for (int i = 0; i < dice.Count; i++)
+                {
+                    string ds = dice[i]?.Script;
+                    if (!string.IsNullOrEmpty(ds) && ds.IndexOf("discard", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+            return false;
+        }
+
         private static bool AllyTargetedByNullifiedReverseScale(BattleUnitModel ally, List<EnemyThreat> threats)
         {
             if (ally == null || threats == null) return false;
@@ -1681,6 +1714,8 @@ namespace RuinaCompanionBridge
                             // Punishing Bird (208002): Counter-Attack dice trigger +50 Power retaliation against Peck/Punishment!.
                             if (bossCtx.IsPunishingBirdFight && AllyTargetedByPunishingBird(ally, bossCtx.PunishingBirdUnit, threats) && CardHasCounterAttackDie(card))
                                 continue;
+                            if (bossCtx.IsPunishingBirdFight && AllyHoldsSmallBirdLock(ally) && CardMayDiscardHand(card))
+                                continue;
                             // Never fire indiscriminate team-kill E.G.O. (e.g. Blind Rage / CardAffection.All) while teammates are alive.
                             if (spec != null && spec.affection == CardAffection.All && allies.Count > 1)
                                 continue;
@@ -1828,6 +1863,8 @@ namespace RuinaCompanionBridge
                                     continue;
                                 if (bossCtx.IsPunishingBirdFight && AllyTargetedByPunishingBird(ally, bossCtx.PunishingBirdUnit, threats) && CardHasCounterAttackDie(card))
                                     continue;
+                                if (bossCtx.IsPunishingBirdFight && AllyHoldsSmallBirdLock(ally) && CardMayDiscardHand(card))
+                                    continue;
                                 if (spec != null && spec.affection == CardAffection.All && allies.Count > 1)
                                     continue;
                                 bool isMass = spec != null && (spec.Ranged == CardRange.FarArea || spec.Ranged == CardRange.FarAreaEach);
@@ -1863,7 +1900,7 @@ namespace RuinaCompanionBridge
                                                     continue;
                                                 if (isClash && CountAttackDice(card.GetBehaviourList()) > 0 && cardXmlId != 980224)
                                                     continue;
-                                                if (!isClash && ally != bossCtx.AllyHoldingSmallBirdEvade)
+                                                if (!isClash && (!AllyHoldsSmallBirdLock(ally) || ally.IsBreakLifeZero() || bossCtx.PunishingBirdEnraged || CountAttackDice(card.GetBehaviourList()) == 0))
                                                     continue;
                                             }
                                         }
@@ -3346,12 +3383,17 @@ namespace RuinaCompanionBridge
                         if (!effectiveIsClash)
                         {
                             if (!bossCtx.PunishingBirdKeepersAlive
-                                && ally == bossCtx.AllyHoldingSmallBirdEvade
+                                && AllyHoldsSmallBirdLock(ally)
+                                && !ally.IsBreakLifeZero()
                                 && !bossCtx.PunishingBirdEnraged
                                 && !smallBirdBaited
                                 && CountAttackDice(dice) > 0)
                             {
-                                score += 160f - cost * 15f + (avgHpDmg >= 3f ? 25f : 0f) - (cardXmlId == 607202 ? 40f : 0f);
+                                bool isFarCard = card.GetSpec() != null && card.GetSpec().Ranged == CardRange.Far;
+                                score += 160f - cost * 15f + (avgHpDmg >= 3f ? 25f : 0f) - (cardXmlId == 607202 ? 40f : 0f)
+                                    + (isFarCard ? -90f : 50f)
+                                    + (ally == bossCtx.AllyHoldingSmallBirdEvade ? 30f : 0f)
+                                    - (ally.hp <= 20f && AllyTargetedByPunishingBird(ally, bossCtx.PunishingBirdUnit, threats) ? 60f : 0f);
                             }
                             else
                             {
@@ -3361,6 +3403,26 @@ namespace RuinaCompanionBridge
                     }
                     else if (UnitHasPassive<PassiveAbility_802021>(enemy) && !alreadyDoomed)
                     {
+                        bool isFarCard = card.GetSpec() != null && card.GetSpec().Ranged == CardRange.Far;
+                        bool hasHealthyMeleeAlly = false;
+                        if (isFarCard && enemies != null && BattleObjectManager.instance != null)
+                        {
+                            var kAllies = BattleObjectManager.instance.GetAliveList(Faction.Player);
+                            if (kAllies != null)
+                            {
+                                for (int kai = 0; kai < kAllies.Count; kai++)
+                                {
+                                    var ka = kAllies[kai];
+                                    if (ka != null && ka != ally && !ka.IsKnockout() && !ka.IsBreakLifeZero() && (ka.Book?.GetBookClassInfoId()?.id ?? 0) != 8)
+                                    {
+                                        hasHealthyMeleeAlly = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (hasHealthyMeleeAlly && (enemy.hp <= 40f || estRemainingHp <= 40f || (!invHp && avgHpDmg >= estRemainingHp - 15f)))
+                            score -= 220f;
                         if (effectiveIsClash && enemyCardId == 980221)
                         {
                             if (effectiveWinRatio >= 0.45f)

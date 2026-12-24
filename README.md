@@ -10,13 +10,13 @@ Runs 100% standalone inside *Library of Ruina* without needing any external app 
 
 - **Full Turn Loop Automation:** Rolls and stops Speed Dice, plans moves globally across all librarians (highest-value move first), resolves clashes and unopposed redirects, starts combat, and closes out Abnormality / Floor E.G.O. pick popups.
 - **Tactical Clash & Die Modeling:** Simulates exact Clash/Evade/Block win odds, Melee (`Near`) vs. Ranged (`Far`) die recycling, Counter (`Standby`) die defense and counter-risk penalties, `IsNullifyPower()` overrides, queued enemy overkill tracking, and untargetable/invulnerable part checks.
-- **Abnormality & Boss Handlers:** Timed combat pacing and clash/target rules for *Today's Shy Look*, *Fervent Beats* avoidance, *Queen of Hatred*, *Knight of Despair*, *Little Red Riding Hooded Mercenary* + Wolf heal/rage mechanics, and *Xiao* Reverse Scale (`dragonAnger`).
+- **Abnormality & Boss Handlers (Ch.1–Ch.7):** Timed combat pacing and clash/target rules for *Today's Shy Look*, *Fervent Beats*, *Queen of Hatred*, *Knight of Despair*, *Little Red Riding Hooded Mercenary*, *Xiao*, *Punishing Bird* (Lock preservation and unopposed baiting), *Price of Silence*, and endgame realizations/Ensemble encounters.
 - **E.G.O. & Synchronization Support:** Scores `LevelUpUI` Floor E.G.O. offers (Mass Attacks, team utility, dice averages) instead of blind first-slot picks, and avoids re-casting Synchronization E.G.O. while already assimilated.
 - **Compact In-Battle HUD:** Visible only during active combat:
   - `F6` — Toggle **Auto: ON / OFF**
   - `F7` — Run one-shot smart card slotting (`Slot`) without starting combat
   - Pill button — Toggle **Abno: Auto / Pause** for manual Emotion/E.G.O. picks
-- **Optional Live Deck Bridge (`127.0.0.1:47291`):** Passive localhost TCP endpoint allowing external deck tools to query battle state and hot-apply Key Pages, passives, and 9-card decks on the Hub/Prep screens while protecting locked Patrons and *Purple Tear* extra stances.
+- **Optional Live Deck Bridge (`127.0.0.1:47291`, v`0.3.0`):** Passive localhost TCP endpoint allowing external deck tools to query battle state and hot-apply Key Pages, passives, and 9-card decks on the Hub/Prep screens while protecting locked Patrons and *Purple Tear* extra stances. No dev `0Harmony.dll` dependency is required for normal gameplay.
 
 ---
 
@@ -30,17 +30,31 @@ Runs 100% standalone inside *Library of Ruina* without needing any external app 
 
 - Windows 10/11 (x64)
 - Steam installation of **Library of Ruina**
-- **Unity Doorstop v4 (`win_x64`)** `winhttp.dll` from the [official UnityDoorstop releases](https://github.com/NeighTools/UnityDoorstop/releases) *(third-party `winhttp.dll` is not redistributed in this archive)*
+- **Unity Doorstop v4 (`win_x64`)** `winhttp.dll` (bundled in `RuinaCompanionBridge-v0.3.0.zip`, or obtainable from [NeighTools/UnityDoorstop](https://github.com/NeighTools/UnityDoorstop/releases))
 
 ---
 
 ## Installation
 
-1. Download `ruina-proxy-v1.0.0.zip` from [Releases](https://github.com/Velgoh/ruina-proxy/releases/latest).
-2. Download the Unity Doorstop v4 `win_x64` release from [NeighTools/UnityDoorstop](https://github.com/NeighTools/UnityDoorstop/releases) and take only its `winhttp.dll`.
-3. Extract `RuinaCompanion\RuinaCompanionBridge.dll` and `doorstop_config.ini` from `ruina-proxy-v1.0.0.zip` into your *Library of Ruina* game folder (alongside `LibraryOfRuina.exe`).
-4. Place Unity Doorstop's x64 `winhttp.dll` into the same folder alongside `LibraryOfRuina.exe`.
-5. Launch **Library of Ruina** normally from Steam.
+### 1-Click Install (`install.ps1`)
+
+1. Download and extract `RuinaCompanionBridge-v0.3.0.zip` from [Releases](https://github.com/Velgoh/ruina-proxy/releases/latest).
+2. Close *Library of Ruina* if running.
+3. Run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+   - Auto-detects Steam `Library Of Ruina` via registry and `libraryfolders.vdf`.
+   - Pass `-GameDir "D:\Games\Library Of Ruina"` for non-standard locations.
+   - Pass `-Uninstall` to cleanly remove the bridge without touching saves.
+4. Launch **Library of Ruina** normally from Steam.
+
+### Manual Install
+
+1. Extract `RuinaCompanion\RuinaCompanionBridge.dll`, `doorstop_config.ini`, and `winhttp.dll` into your *Library of Ruina* game folder (alongside `LibraryOfRuina.exe`).
+2. Launch **Library of Ruina** normally from Steam.
 
 Verify it loaded by checking `%LOCALAPPDATA%\ruina-companion\logs\autobattle.log` for `[Doorstop] Entrypoint.Start() invoked` and `SmartAutoBattle initialized | GlobalGameManager.WithMods=False`.
 
@@ -65,8 +79,8 @@ Verify it loaded by checking `%LOCALAPPDATA%\ruina-companion\logs\autobattle.log
 
 ## Known Limitations
 
-- **Late-Game Boss Coverage:** Chapter 6-7 handlers (*Xiao* Reverse Scale, Synchronization E.G.O. filtering, multi-part `IsTargetable` / `IsInvincibleHp` boss logic, *Purple Tear* multi-stance bridge guards) are verified against `Assembly-CSharp.dll` signatures and release builds, but have not yet been battle-tested in a live Chapter 6-7 reception.
 - **RNG Floors & Scripted Wipe Attacks:** Auto-battle optimizes expected Clash/Stagger/HP outcomes, not guaranteed survival when under-geared against scripted Mass Attacks or coin-flip spikes. Press `F6` at any time to pause Auto and take over manually.
+- **`0Harmony.dll` Not Needed:** Normal launches never require `0Harmony.dll`; Harmony references are strictly isolated to internal bench tooling gated by `RUINA_BENCH_CONFIG`.
 
 ---
 

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using GameSave;
@@ -79,8 +80,14 @@ namespace RuinaCompanionBridge
             if (BenchRunner.TryInitFromEnv())
             {
                 SaveManager.Instance?.SetSaveEnable(false);
-                go.AddComponent<BenchRunner>();
+                AttachBenchRunner(go);
             }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AttachBenchRunner(GameObject go)
+        {
+            go.AddComponent<BenchRunner>();
         }
 
         public static bool IsInActiveBattle()
@@ -202,7 +209,7 @@ namespace RuinaCompanionBridge
             }
         }
 
-        public const string BridgeVersion = "0.2.0";
+        public const string BridgeVersion = "0.3.0";
 
         private string DispatchOnMainThread(string line)
         {

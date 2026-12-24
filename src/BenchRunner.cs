@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using GameSave;
 using HarmonyLib;
@@ -910,6 +911,7 @@ namespace RuinaCompanionBridge
         private static bool _installed;
         private static Harmony _harmony;
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool Install(out string error)
         {
             error = null;
