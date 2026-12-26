@@ -16,7 +16,7 @@ Runs 100% standalone inside *Library of Ruina* without needing any external app 
   - `F6` — Toggle **Auto: ON / OFF**
   - `F7` — Run one-shot smart card slotting (`Slot`) without starting combat
   - Pill button — Toggle **Abno: Auto / Pause** for manual Emotion/E.G.O. picks
-- **Optional Live Deck Bridge (`127.0.0.1:47291`, v`0.3.0`):** Passive localhost TCP endpoint allowing external deck tools to query battle state and hot-apply Key Pages, passives, and 9-card decks on the Hub/Prep screens while protecting locked Patrons and *Purple Tear* extra stances. No dev `0Harmony.dll` dependency is required for normal gameplay.
+- **Optional Live Deck Bridge (`127.0.0.1:47291`, v`1.0.0`):** Passive localhost TCP endpoint allowing external deck tools to query battle state and hot-apply Key Pages, passives, and 9-card decks on the Hub/Prep screens while protecting locked Patrons and *Purple Tear* extra stances. No dev `0Harmony.dll` dependency is required for normal gameplay.
 
 ---
 
@@ -30,7 +30,7 @@ Runs 100% standalone inside *Library of Ruina* without needing any external app 
 
 - Windows 10/11 (x64)
 - Steam installation of **Library of Ruina**
-- **Unity Doorstop v4 (`win_x64`)** `winhttp.dll` (bundled in `RuinaCompanionBridge-v0.3.0.zip`, or obtainable from [NeighTools/UnityDoorstop](https://github.com/NeighTools/UnityDoorstop/releases))
+- **Unity Doorstop v4.6.0 (`win_x64`)** `winhttp.dll` (bundled in `RuinaCompanionBridge-v1.0.0.zip`, LGPL-2.1 — see `THIRD_PARTY_NOTICES.txt`; also obtainable from [NeighTools/UnityDoorstop](https://github.com/NeighTools/UnityDoorstop/releases))
 
 ---
 
@@ -38,7 +38,7 @@ Runs 100% standalone inside *Library of Ruina* without needing any external app 
 
 ### 1-Click Install (`install.ps1`)
 
-1. Download and extract `RuinaCompanionBridge-v0.3.0.zip` from [Releases](https://github.com/Velgoh/ruina-proxy/releases/latest).
+1. Download and extract `RuinaCompanionBridge-v1.0.0.zip` from [Releases](https://github.com/Velgoh/ruina-proxy/releases/latest).
 2. Close *Library of Ruina* if running.
 3. Run:
 

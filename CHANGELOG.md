@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.0 (2026-12-26)
+
+- **Decomp-Verified Boss & Realization AI (Ch.1–Ch.7):**
+  - *Punishing Bird (`208002`)*: Fixed `Degraded Pillar` zero-HP-damage baiting (`3/3 WON`).
+  - *Judgement Bird (`208003`)*, *Price of Silence (`209002`)*, *Ozma (`207004`)*, *Road Home (`207003`)*, *Tiphereth Realization (`205005`)*, *Jae-heon (`70007`)*, *Tanya (`70006`)*, *Heart of Aspiration (`210006`)*: Verified winning handlers in the real engine.
+  - *Yesod Floor E.G.O. & Abno Picks*: Fixed `Solemn Lament` (`buterflyDice` reuse) scoring above `Magic Bullet` friendly fire, and enabled `Chained Wrath` (`murderer2`) targeting on *Myo's Prowess* / *The Strongest* holders.
+  - *Endgame Realization & Ensemble Mechanics*: Positive Light-spending reward on *Logging* (`207005`), BP-stagger priority on *Twilight* (`208004`), Guardian Apostle clash guard (`209004`), *Fresh Meat* BP stagger (`70003`), *Bremen* head-stagger & add clear (`70004`), *Vermilion Cross* focus (`70008`), *Silent Girl* add finishing & `Guilt` zero-cost gating (`210009`), and *Black Silence* `Dark/Ashen Bond` + `Black/WhiteEnergy` `SpiritLink` breaking (`60003`).
+- **Purple Tear Extra-Deck Bridge Fallback:** Improved card-borrowing fallback when applying *Purple Tear* extra stance decks over the live bridge.
+- **Version Sync (`1.0.0`) & Third-Party Notices:** Bumped `BridgeBehaviour.BridgeVersion` to `1.0.0` (matching `ruina-prescript` `v1.0.0`) and added `THIRD_PARTY_NOTICES.txt` crediting bundled UnityDoorstop v4.6.0 (`winhttp.dll`, LGPL-2.1). No `0Harmony.dll` is required or bundled for normal gameplay.
+
 ## v0.3.0 (2026-12-24)
 
 - **Punishing Bird (`208002`) Fix:** Prevents librarians holding *Forest Keeper's Lock* (`#980224`) from playing hand-discarding pages (e.g., *Shock Round*, Thumb bullets) that destroy the Lock, allows any non-staggered Lock holder to bait Punishing Bird unopposed, and avoids reckless low-HP baits.
@@ -9,7 +19,7 @@
 - **1-Click Installer (`install.ps1`):** Auto-detects Steam `Library Of Ruina` via registry and `libraryfolders.vdf`, supports `-GameDir` override and `-Uninstall`, cleans up legacy `Mods/` installs, and leaves user saves untouched.
 - **Dynamic Steam Path & Log Rotation:** Build script and installer resolve Steam libraries dynamically; combat log rotates at 2 MB to `%LOCALAPPDATA%\ruina-companion\logs\autobattle.prev.log`.
 
-## v1.0.0 (2026-12-17)
+## v0.1.0 (2026-12-17)
 
 - Standalone Unity Doorstop v4 (x64) smart auto-battler for *Library of Ruina* (`GlobalGameManager.WithMods` remains `false`).
 - Full turn-loop automation: Speed Dice rolling/stopping, global best-move-first card slotting across all librarians, Mass Attack defense evaluation, `LevelUpUI` Abnormality & Floor E.G.O. card scoring, and combat start.

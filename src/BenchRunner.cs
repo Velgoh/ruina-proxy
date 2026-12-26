@@ -41,6 +41,8 @@ namespace RuinaCompanionBridge
         private string _resultPath;
         private string _applyPayloadPath;
         private int _benchFloorLevel;
+        private bool _benchUnlockBinah;
+        private bool _benchUnlockBlackSilence;
         private readonly List<KeyValuePair<int, int>> _benchGrantBooks = new List<KeyValuePair<int, int>>();
         private readonly List<KeyValuePair<int, int>> _benchGrantCards = new List<KeyValuePair<int, int>>();
         private readonly List<SephirahType> _floorOrder = new List<SephirahType>();
@@ -119,6 +121,8 @@ namespace RuinaCompanionBridge
                 _resultPath = BridgeBehaviour.ExtractJsonString(json, "result_path");
                 _applyPayloadPath = BridgeBehaviour.ExtractJsonString(json, "apply_payload_path");
                 _benchFloorLevel = Math.Max(0, BridgeBehaviour.ExtractJsonInt(json, "bench_floor_level", 0));
+                _benchUnlockBinah = BridgeBehaviour.ExtractJsonBool(json, "bench_unlock_binah", false);
+                _benchUnlockBlackSilence = BridgeBehaviour.ExtractJsonBool(json, "bench_unlock_black_silence", false);
                 ParseBenchPairArray(json, "bench_grant_books", "instance_id", "book_id", _benchGrantBooks);
                 ParseBenchPairArray(json, "bench_grant_cards", "card_id", "count", _benchGrantCards);
                 var floors = BridgeBehaviour.ExtractIntArray(json, "floor_order");
@@ -330,15 +334,30 @@ namespace RuinaCompanionBridge
 
             var primary = _floorOrder[0];
             sc.SetCurrentSephirah(primary);
-            if (info.stageType == StageType.Creature)
+            bool isKeterFinal = _stageId >= 210005 && _stageId <= 210009;
+            bool isEndContents = _stageId == 60003 || _stageId == 60004 || _stageId == 60007
+                || (_stageId >= 70001 && _stageId <= 70010);
+            // Always set TemporaryLevel so isRebattle=true preserves real save floor levels (or elevates to _benchFloorLevel).
+            for (int i = 0; i < _floorOrder.Count; i++)
+            {
+                var fm = LibraryModel.Instance?.GetFloor(_floorOrder[i]);
+                if (fm != null)
+                    fm.SetTemporaryLevel(Math.Max(fm.Level, _benchFloorLevel));
+            }
+            if (isKeterFinal)
+            {
+                var kfm = LibraryModel.Instance?.GetFloor(SephirahType.Keter);
+                if (kfm != null)
+                    kfm.SetTemporaryLevel(Math.Max(kfm.Level, _benchFloorLevel));
+                sc.InitStageForKeterCompleteOpen(info, true);
+            }
+            else if (isEndContents)
+            {
+                sc.InitStageByEndContentsStage(info, true);
+            }
+            else if (info.stageType == StageType.Creature)
             {
                 // Keep isRebattle=true safety while preserving real save floor levels (librarian count + Emotion cap).
-                for (int i = 0; i < _floorOrder.Count; i++)
-                {
-                    var fm = LibraryModel.Instance?.GetFloor(_floorOrder[i]);
-                    if (fm != null)
-                        fm.SetTemporaryLevel(Math.Max(fm.Level, _benchFloorLevel));
-                }
                 sc.InitStageByCreature(info, true);
             }
             else
@@ -429,9 +448,13 @@ namespace RuinaCompanionBridge
             }
             else
             {
+                float nonBattleTimeout = (_stageId == 60004 || _stageId == 60007
+                    || (_stageId >= 210005 && _stageId <= 210009))
+                    ? 45f
+                    : UiStateWatchdogSec;
                 if (_nonBattleSinceRealtime < 0f)
                     _nonBattleSinceRealtime = Time.realtimeSinceStartup;
-                else if (Time.realtimeSinceStartup - _nonBattleSinceRealtime > UiStateWatchdogSec)
+                else if (Time.realtimeSinceStartup - _nonBattleSinceRealtime > nonBattleTimeout)
                 {
                     string diag = BuildWatchdogDiagnostics("in_battle_stalled");
                     AutoBattleLog.Write("[BENCH] WATCHDOG " + diag);
@@ -454,6 +477,7 @@ namespace RuinaCompanionBridge
             bool noFloorsLeft = sm.GetFrontAvailableFloor() == null;
             if (_sawBattleActive && (noWavesLeft || noFloorsLeft) &&
                 (uiPhase == UIPhase.BattleResult || uiPhase == UIPhase.Sephirah || uiPhase == UIPhase.Story
+                 || uiPhase == UIPhase.Invitation
                  || sc.Phase == StageController.StagePhase.EndBattle2
                  || sc.battleState == StageController.BattleState.None))
             {
@@ -650,6 +674,8 @@ namespace RuinaCompanionBridge
             {
                 if (StoryRoot.Instance != null && StoryRoot.Instance.gameObject.activeInHierarchy)
                 {
+                    if (StoryRoot.Instance.storyManager != null)
+                        StoryRoot.Instance.storyManager.blockClick = false;
                     StoryRoot.Instance.storyManager?.SkipAll();
                     StoryRoot.Instance.EndStory(true);
                 }
@@ -658,6 +684,8 @@ namespace RuinaCompanionBridge
                 {
                     if (bm.ui_battleStory != null && bm.ui_battleStory.isRunning)
                     {
+                        if (bm.ui_battleStory.storyManager != null)
+                            bm.ui_battleStory.storyManager.blockClick = false;
                         bm.ui_battleStory.storyManager?.SkipAll();
                         bm.ui_battleStory.EndStory();
                     }
@@ -708,6 +736,16 @@ namespace RuinaCompanionBridge
             if (floorModel == null) return;
             var units = floorModel.GetUnitBattleDataList();
             if (units == null) return;
+            // Final Head battle (60007): only Roland (index 0) deploys at Wave 1; Gebura & Binah spawn via stage script.
+            if (sm.ClassInfo != null && sm.ClassInfo.id != null && sm.ClassInfo.id.id == 60007)
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    if (units[i] != null)
+                        units[i].IsAddedBattle = (i == 0 && !units[i].isDead);
+                }
+                return;
+            }
             // Creature/Realization XML leaves StageWaveInfo.availableNumber at its default 3;
             // vanilla LoR deploys all unlocked librarians on the floor (up to 5 at Lv5).
             int maxUnits = (sm.ClassInfo != null && sm.ClassInfo.stageType == StageType.Creature)
@@ -778,6 +816,26 @@ namespace RuinaCompanionBridge
 
         private void ApplyInMemoryBenchOverrides()
         {
+            if (_benchUnlockBinah && LibraryModel.Instance?.ClearInfo != null)
+            {
+                if (LibraryModel.Instance.ClearInfo.GetClearCount(50009) <= 0)
+                {
+                    LibraryModel.Instance.ClearInfo.AddClearCount(50009);
+                    AutoBattleLog.Write("[BENCH] In-memory unlock applied: Binah (50009 cleared)");
+                }
+            }
+            if (_benchUnlockBlackSilence && LibraryModel.Instance?.ClearInfo != null)
+            {
+                if (LibraryModel.Instance.ClearInfo.GetClearCount(60002) <= 0)
+                    LibraryModel.Instance.ClearInfo.AddClearCount(60002);
+                var keterPatron = LibraryModel.Instance.GetFloor(SephirahType.Keter)?.GetUnitDataList()?.Find(u => u != null && u.isSephirah);
+                if (keterPatron != null)
+                {
+                    keterPatron.ResetForBlackSilence();
+                    AutoBattleLog.Write("[BENCH] In-memory unlock applied: Black Silence (60002 cleared)");
+                }
+            }
+
             if (_benchFloorLevel > 0 && LibraryModel.Instance != null)
             {
                 var levelField = typeof(LibraryFloorModel).GetField("_level", BindingFlags.Instance | BindingFlags.NonPublic);

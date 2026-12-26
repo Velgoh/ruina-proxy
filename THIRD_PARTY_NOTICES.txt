@@ -1,0 +1,17 @@
+THIRD-PARTY NOTICES
+===================
+
+RuinaCompanionBridge release archives bundle the following unmodified third-party component:
+
+1. UnityDoorstop (v4.6.0, win_x64 — winhttp.dll)
+   Upstream project: https://github.com/NeighTools/UnityDoorstop
+   License: GNU Lesser General Public License v2.1 (LGPL-2.1)
+   License text: https://github.com/NeighTools/UnityDoorstop/blob/master/LICENSE
+   Source code: https://github.com/NeighTools/UnityDoorstop/releases
+
+   RuinaCompanionBridge loads as a managed assembly via Doorstop's configuration
+   file (doorstop_config.ini). winhttp.dll is redistributed unmodified and may be
+   replaced by the user with any compatible UnityDoorstop v4 x64 build.
+
+Note: No Project Moon / Library of Ruina game assemblies (Assembly-CSharp.dll,
+UnityEngine.*.dll, etc.) and no 0Harmony.dll are redistributed in release archives.

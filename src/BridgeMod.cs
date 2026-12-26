@@ -209,7 +209,7 @@ namespace RuinaCompanionBridge
             }
         }
 
-        public const string BridgeVersion = "0.3.0";
+        public const string BridgeVersion = "1.0.0";
 
         private string DispatchOnMainThread(string line)
         {
@@ -698,7 +698,48 @@ namespace RuinaCompanionBridge
                                 string pkg = ci < ePkgs.Count ? ePkgs[ci] : "";
                                 var lorId = string.IsNullOrEmpty(pkg) ? new LorId(eIds[ci]) : new LorId(pkg, eIds[ci]);
                                 if (ItemXmlDataList.instance.GetCardItem(lorId, true) != null)
-                                    book.AddCardFromInventoryToCurrentDeck(lorId);
+                                {
+                                    var eqState = book.AddCardFromInventoryToCurrentDeck(lorId);
+                                    if (eqState == CardEquipState.LackOfCards && allowBorrow)
+                                    {
+                                        bool freed = false;
+                                        if (allBooks != null)
+                                        {
+                                            for (int bi = 0; bi < allBooks.Count && !freed; bi++)
+                                            {
+                                                var ub = allBooks[bi];
+                                                if (ub != null && ub != book && ub.owner == null && !targetBooks.Contains(ub)
+                                                    && !ub.IsFixedDeck() && !ub.IsLockByBluePrimary()
+                                                    && !(ub.IsMultiDeck() && ub.GetCurrentDeckIndex() != 0)
+                                                    && ub.MoveCardFromCurrentDeckToInventory(lorId))
+                                                    freed = true;
+                                            }
+                                        }
+                                        if (!freed && allOpenedFloors != null)
+                                        {
+                                            for (int fi = 0; fi < allOpenedFloors.Count && !freed; fi++)
+                                            {
+                                                var idleFloor = allOpenedFloors[fi];
+                                                if (idleFloor == null) continue;
+                                                bool isTargetFloor = targetFloors.Contains(idleFloor.Sephirah);
+                                                var idleUnits = idleFloor.GetUnitDataList();
+                                                for (int ui = 0; ui < idleUnits.Count && !freed; ui++)
+                                                {
+                                                    var idleUnit = idleUnits[ui];
+                                                    if (idleUnit == null || (isTargetFloor && !idleUnit.IsLockUnit())) continue;
+                                                    var idleBook = idleUnit.bookItem;
+                                                    if (idleBook != null && idleBook != book && !targetBooks.Contains(idleBook)
+                                                        && !idleBook.IsFixedDeck() && !idleBook.IsLockByBluePrimary()
+                                                        && !(idleBook.IsMultiDeck() && idleBook.GetCurrentDeckIndex() != 0)
+                                                        && idleBook.MoveCardFromCurrentDeckToInventory(lorId))
+                                                        freed = true;
+                                                }
+                                            }
+                                        }
+                                        if (freed)
+                                            book.AddCardFromInventoryToCurrentDeck(lorId);
+                                    }
+                                }
                             }
                             int stanceCount = book.GetCardListFromCurrentDeck()?.Count ?? 0;
                             if (stanceCount < 9)
@@ -867,7 +908,7 @@ namespace RuinaCompanionBridge
             return end > start ? json.Substring(start, end - start) : "";
         }
 
-        private static bool ExtractJsonBool(string json, string key, bool def)
+        internal static bool ExtractJsonBool(string json, string key, bool def)
         {
             var pat = "\"" + key + "\":";
             int idx = json.IndexOf(pat, StringComparison.Ordinal);
