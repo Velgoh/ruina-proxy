@@ -84,6 +84,7 @@ namespace RuinaCompanionBridge
         private readonly Dictionary<int, int> _lastPlayedCardIdByUnit = new Dictionary<int, int>();
 
         private bool _levelUpWasOpen;
+        private bool _abnoPickedThisPopup;
         private float _levelUpOpenedAt;
         private float _lastLevelUpActionAt;
 
@@ -511,12 +512,14 @@ namespace RuinaCompanionBridge
             if (!isOpen)
             {
                 _levelUpWasOpen = false;
+                _abnoPickedThisPopup = false;
                 return false;
             }
 
             if (!_levelUpWasOpen)
             {
                 _levelUpWasOpen = true;
+                _abnoPickedThisPopup = false;
                 _levelUpOpenedAt = Time.unscaledTime;
             }
 
@@ -527,13 +530,23 @@ namespace RuinaCompanionBridge
                 Time.unscaledTime - _lastLevelUpActionAt < 0.45f)
                 return true;
 
+            int activeStageId = StageController.Instance?.GetStageModel()?.ClassInfo?.id?.id ?? -1;
             bool needUnit = _fiNeedUnit != null && _fiNeedUnit.GetValue(lvlUi) is bool nu && nu;
             if (needUnit)
             {
                 BattleUnitModel bestAlly = null;
-                float bestHp = -1f;
-                bool preferBinah = StageController.Instance?.CurrentFloor == SephirahType.Binah;
-                bool preferChainedWrath = HasScript(lvlUi.selectedEmotionCard?.Card?.Script, "murderer2");
+                float bestHp = float.NegativeInfinity;
+                var selScripts = lvlUi.selectedEmotionCard?.Card?.Script;
+                bool preferGebura = activeStageId == 206005 && StageController.Instance?.CurrentFloor == SephirahType.Gebura;
+                bool preferBinah = StageController.Instance?.CurrentFloor == SephirahType.Binah
+                    && ((activeStageId != 208004 && activeStageId != 70008) || HasScript(selScripts, "bigbird1", "bossbird1", "longbird1", "longbird2", "longbird3"));
+                bool preferBinahPtCarry = (activeStageId == 208004 || activeStageId == 70008) && StageController.Instance?.CurrentFloor == SephirahType.Binah
+                    && HasScript(selScripts, "bigbird2", "smallbird2", "bossbird3", "smallbird1", "bigbird3");
+                bool preferHokma = activeStageId == 209004 && StageController.Instance?.CurrentFloor == SephirahType.Hokma
+                    && HasScript(selScripts, "bloodytree1", "bloodytree2", "bloodytree3", "whitenight1", "whitenight3", "plaguedoctor1", "onebadmanygood1", "silence2");
+                bool preferMalkuthXiaoMemory = activeStageId == 70001 && HasScript(selScripts, "teddy2");
+                bool avoidMalkuthXiaoBurnTarget = activeStageId == 70001 && HasScript(selScripts, "queenbee3", "fairy1", "fairy2");
+                bool preferChainedWrath = HasScript(selScripts, "murderer2");
                 var targetOffers = new List<string>();
                 if (BattleObjectManager.instance != null)
                 {
@@ -543,8 +556,18 @@ namespace RuinaCompanionBridge
                         var a = allies[i];
                         if (a == null) continue;
                         float score = a.hp + (a.breakDetail != null ? a.breakDetail.breakGauge : 0);
+                        if (preferGebura && a.UnitData?.unitData != null && a.UnitData.unitData.isSephirah && a.UnitData.unitData.OwnerSephirah == SephirahType.Gebura)
+                            score += 600f;
                         if (preferBinah && a.UnitData?.unitData != null && a.UnitData.unitData.isSephirah && a.UnitData.unitData.OwnerSephirah == SephirahType.Binah)
-                            score += 500f;
+                            score += (activeStageId == 208004 || activeStageId == 70008) ? 600f : 500f;
+                        if (preferBinahPtCarry && UnitHasPassive<PassiveAbility_250127>(a))
+                            score += 700f;
+                        if (preferHokma && a.UnitData?.unitData != null && a.UnitData.unitData.isSephirah && a.UnitData.unitData.OwnerSephirah == SephirahType.Hokma)
+                            score += 600f;
+                        if (preferMalkuthXiaoMemory && (UnitHasPassive<PassiveAbility_250036>(a) || UnitHasPassive<PassiveAbility_250336>(a)))
+                            score += 600f; // Put Happy Memories on Burn-immune Xiao so her 3x Chi Wen go 0-cost!
+                        if (avoidMalkuthXiaoBurnTarget && (UnitHasPassive<PassiveAbility_250036>(a) || UnitHasPassive<PassiveAbility_250336>(a)))
+                            score -= 500f; // Never waste Loyalty/Gluttony on Burn-immune Xiao; route to Burn-taking allies!
                         if (preferChainedWrath && (UnitHasPassive<PassiveAbility_250002>(a) || UnitHasPassive<PassiveAbility_250024>(a)))
                             score += 500f;
                         targetOffers.Add((a.UnitData?.unitData?.name ?? "Ally") + "=" + score.ToString("F0"));
@@ -558,6 +581,7 @@ namespace RuinaCompanionBridge
                 if (bestAlly != null)
                 {
                     _lastLevelUpActionAt = Time.unscaledTime;
+                    _abnoPickedThisPopup = false;
                     lvlUi.OnClickTargetUnit(bestAlly);
                     string pickedName = bestAlly.UnitData?.unitData?.name ?? "Ally";
                     AutoBattleLog.Write("LevelUpUI picked target unit: " + pickedName);
@@ -581,6 +605,24 @@ namespace RuinaCompanionBridge
                     if (slot != null && slot.gameObject.activeInHierarchy && (slot.CardModel != null || slot.EgoXmlData != null))
                     {
                         float s = ScoreEgoOffer(slot.CardModel);
+                        if (activeStageId == 70003 && slot.CardModel != null)
+                        {
+                            string egoName = slot.CardModel.GetName() ?? "";
+                            if (egoName.IndexOf("Sanguine", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 110f; // Prevent Bleed halving on Greta!
+                            else if (egoName.IndexOf("Expression", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 30f;
+                        }
+                        else if (activeStageId == 70001 && slot.CardModel != null)
+                        {
+                            string egoName = slot.CardModel.GetName() ?? "";
+                            if (egoName.IndexOf("Green Stem", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 75f; // Mass Summation nuke clears Unspeaking Children & chunks Philip!
+                            else if (egoName.IndexOf("Fourth Match", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 60f;
+                            else if (egoName.IndexOf("Wingbeat", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 45f; // Heavy heal keeps Burn-stacked Malkuth alive!
+                        }
                         string offerName = slot.CardModel?.GetName() ?? ("EGO#" + (slot.EgoXmlData?.id ?? 0));
                         egoOffers.Add(offerName + "(c" + (slot.CardModel != null ? slot.CardModel.GetCost() : -1) + ",s=" + s.ToString("F1") + ")");
                         if (s > bestEgoScore)
@@ -604,9 +646,12 @@ namespace RuinaCompanionBridge
 
             if (lvlUi.candidates != null)
             {
+                if (_abnoPickedThisPopup)
+                    return true;
                 EmotionPassiveCardUI bestCard = null;
                 int bestScore = int.MinValue;
                 var abnoOffers = new List<string>();
+                int aliveAlliesCnt = BattleObjectManager.instance != null ? BattleObjectManager.instance.GetAliveList(Faction.Player).Count : 5;
                 for (int i = 0; i < lvlUi.candidates.Length; i++)
                 {
                     var cand = lvlUi.candidates[i];
@@ -631,6 +676,122 @@ namespace RuinaCompanionBridge
                         }
                     }
                     int risk = GetEmotionCardRiskPenalty(cand.Card);
+                    if (activeStageId == 206005)
+                    {
+                        if (HasScript(cand.Card.Script, "nothing3")) score += 160;
+                        else if (HasScript(cand.Card.Script, "nothing1")) score += 130;
+                        else if (HasScript(cand.Card.Script, "nothing2")) score += 120;
+                        else if (HasScript(cand.Card.Script, "danggocreature1")) score += 115;
+                        else if (HasScript(cand.Card.Script, "bigbadwolf1")) score += 90;
+                        else if (HasScript(cand.Card.Script, "nosferatu3")) score += 85;
+                        else if (HasScript(cand.Card.Script, "bigbadwolf3")) score += 75;
+                        else if (HasScript(cand.Card.Script, "bigbadwolf2")) score += 70;
+                        else if (HasScript(cand.Card.Script, "nosferatu2")) score += 65;
+                        else if (HasScript(cand.Card.Script, "redhood1", "redhood2")) score += 55;
+                        else if (HasScript(cand.Card.Script, "danggocreature3") && aliveAlliesCnt <= 2)
+                        {
+                            risk = 0;
+                            score += 140; // Mountain of Corpses solo carry when <= 2 allies left
+                        }
+                    }
+                    else if (activeStageId == 207005)
+                    {
+                        if (HasScript(cand.Card.Script, "wizard1", "wizard3")) score += 95;
+                        else if (HasScript(cand.Card.Script, "waybackhome1")) score += 85;
+                        else if (HasScript(cand.Card.Script, "lumberjack2")) score += 80;
+                        else if (HasScript(cand.Card.Script, "ozma1")) score += 65;
+                        else if (HasScript(cand.Card.Script, "scarecrow1", "scarecrow2")) score += 45;
+                    }
+                    else if (activeStageId == 208004)
+                    {
+                        // Avoid bossbird2 (funnels all Sin/attacks onto Binah) and bossbird4 (15 AoE friendly fire waking Runaway Birds) unless <=2 allies.
+                        if (HasScript(cand.Card.Script, "bossbird2")) score -= 180;
+                        else if (HasScript(cand.Card.Script, "bossbird4"))
+                        {
+                            if (aliveAlliesCnt <= 2) score += 120;
+                            else score -= 180;
+                        }
+                        else if (HasScript(cand.Card.Script, "bigbird1")) score += 145;
+                        else if (HasScript(cand.Card.Script, "bossbird1")) score += 140;
+                        else if (HasScript(cand.Card.Script, "bossbird5")) score += 125;
+                        else if (HasScript(cand.Card.Script, "bigbird2")) score += 110;
+                        else if (HasScript(cand.Card.Script, "longbird2")) score += 95;
+                        else if (HasScript(cand.Card.Script, "bossbird3")) score += 85;
+                        else if (HasScript(cand.Card.Script, "smallbird2")) score += 75;
+                    }
+                    else if (activeStageId == 209004)
+                    {
+                        // Avoid whitenight2 (makes Hokma untargetable, dumping fire onto DPS allies) and bloodytree4 (friendly fire).
+                        if (HasScript(cand.Card.Script, "whitenight2")) score -= 200;
+                        else if (HasScript(cand.Card.Script, "bloodytree4")) score -= 180;
+                        else if (HasScript(cand.Card.Script, "bloodytree3"))
+                        {
+                            risk = 0;
+                            score += 260; // 2x Guard stagger reflection crushes Scythes/Spears/Guardians
+                        }
+                        else if (HasScript(cand.Card.Script, "whitenight3")) score += 205; // Confession
+                        else if (HasScript(cand.Card.Script, "bloodytree1")) score += 195; // Lean, Bloody Wings
+                        else if (HasScript(cand.Card.Script, "onebadmanygood1")) score += 180;
+                        else if (HasScript(cand.Card.Script, "bloodytree2")) score += 165;
+                        else if (HasScript(cand.Card.Script, "plaguedoctor1")) score += 140; // Baptism
+                        else if (HasScript(cand.Card.Script, "silence2")) score += 140;
+                        else if (HasScript(cand.Card.Script, "whitenight1")) score += 95;
+                    }
+                    else if (activeStageId == 70001)
+                    {
+                        string abName = cand.Card.Name ?? "";
+                        if (abName.IndexOf("Ashes", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "matchgirl3")) score -= 120;
+                        else if (HasScript(cand.Card.Script, "queenbee3") || abName.IndexOf("Loyalty", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            if (aliveAlliesCnt >= 3)
+                            {
+                                risk = 0;
+                                score += 310; // Base 10 + 310 = 320: +3..+4 Team Strength every round from Burn!
+                            }
+                            else
+                            {
+                                score += 40; // Avoid picking Loyalty when only Burn-immune Xiao (or <=2 allies) remain.
+                            }
+                        }
+                        else if (abName.IndexOf("Memory", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "teddy2")) score += 190;
+                        else if (HasScript(cand.Card.Script, "fairy1", "fairy2") || abName.IndexOf("Gluttony", StringComparison.OrdinalIgnoreCase) >= 0) score += 185;
+                        else if (abName.IndexOf("Hug", StringComparison.OrdinalIgnoreCase) >= 0) score += 170;
+                        else if (abName.IndexOf("Vine", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "snowwhite1")) score += 155;
+                        else if (HasScript(cand.Card.Script, "teddy")) score += 145;
+                        else if (abName.IndexOf("Thorn", StringComparison.OrdinalIgnoreCase) >= 0 || abName.IndexOf("Malice", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "snowwhite2", "snowwhite3")) score += 130;
+                        else if (abName.IndexOf("ScorchedGirl_Atk", StringComparison.OrdinalIgnoreCase) >= 0 || abName.IndexOf("Matchlight", StringComparison.OrdinalIgnoreCase) >= 0) score += 115;
+                    }
+                    else if (activeStageId == 70003)
+                    {
+                        if (HasScript(cand.Card.Script, "redShoes2")) score += 210; // Obsession: doubles ALL Bleed!
+                        else if (HasScript(cand.Card.Script, "blackswan1")) score += 205; // Gooey Waste: 8 debuffs/round -> melts Resistance!
+                        else if (HasScript(cand.Card.Script, "shyLook2")) score += 190; // Social Distancing: +1..2 Block Power + +2..7 BP dmg!
+                        else if (HasScript(cand.Card.Script, "spiderBud3")) score += 185; // Alertness: -1 enemy Power + Bind/Vulnerable!
+                        else if (HasScript(cand.Card.Script, "shyLook3")) score += 170; // +3 Block Power on Guard cards!
+                        else if (HasScript(cand.Card.Script, "blackswan2")) score += 160; // 30% negate + 2x Stagger reflect!
+                        else if (HasScript(cand.Card.Script, "redShoes3")) score += 140; // Axe: +1..3 Slash Power!
+                        else if (HasScript(cand.Card.Script, "shyLook")) score -= 40; // Avoid timing minigame (-2 Power trap for AI!)
+                        else if (HasScript(cand.Card.Script, "spiderBud2")) score += 30; // Heals on staggered only (weak vs Greta).
+                    }
+                    else if (activeStageId == 70004)
+                    {
+                        if (HasScript(cand.Card.Script, "alriune3")) score += 180;
+                        else if (HasScript(cand.Card.Script, "porccubus")) score += 155;
+                        else if (HasScript(cand.Card.Script, "galaxyChild")) score += 145;
+                        else if (HasScript(cand.Card.Script, "orchestra3", "orchestra1")) score += 135;
+                        else if (HasScript(cand.Card.Script, "fragmentSpace", "fragmentSpace2")) score += 120;
+                    }
+                    else if (activeStageId == 70008)
+                    {
+                        if (HasScript(cand.Card.Script, "bossbird2")) score += 165;
+                        else if (HasScript(cand.Card.Script, "bigbird1")) score += 145;
+                        else if (HasScript(cand.Card.Script, "bossbird1")) score += 140;
+                        else if (HasScript(cand.Card.Script, "bossbird5")) score += 125;
+                        else if (HasScript(cand.Card.Script, "bigbird2")) score += 110;
+                        else if (HasScript(cand.Card.Script, "longbird2")) score += 95;
+                        else if (HasScript(cand.Card.Script, "bossbird3")) score += 85;
+                        else if (HasScript(cand.Card.Script, "smallbird2")) score += 75;
+                    }
                     score -= risk;
                     abnoOffers.Add(cand.Card.Name + "(" + cand.Card.State + ",s=" + score + ",risk=" + risk + ")");
                     if (score > bestScore)
@@ -642,6 +803,7 @@ namespace RuinaCompanionBridge
                 if (bestCard != null)
                 {
                     _lastLevelUpActionAt = Time.unscaledTime;
+                    _abnoPickedThisPopup = true;
                     lvlUi.OnSelectPassive(bestCard);
                     string scripts = bestCard.Card.Script != null ? string.Join(",", bestCard.Card.Script) : "";
                     AutoBattleLog.Write("LevelUpUI picked Abnormality card: " + bestCard.Card.Name + " (" + bestCard.Card.State + ", scripts=" + scripts + ")");
@@ -988,6 +1150,9 @@ namespace RuinaCompanionBridge
             public bool IsBinahFinalFight;
             public bool IsHokmaFinalFight;
             public BattleUnitModel HokmaLowestBpGuardian;
+            public BattleUnitModel HokmaLowestHpGuardian;
+            public int HokmaActiveGuardianCount;
+            public bool HokmaWhiteNightWeak;
             public bool IsOzmaFight;
             public bool IsPlutoFight;
             public bool IsEileenFight;
@@ -1027,6 +1192,44 @@ namespace RuinaCompanionBridge
         {
             if (isSilenceCard)
                 return ally;
+
+            int cardId = card.GetID() != null ? card.GetID().id : 0;
+            if ((cardId >= 9907501 && cardId <= 9907505) || cardId == 9907621 || cardId == 9907631 || cardId == 607008 || (cardId >= 609020 && cardId <= 609023))
+                return ally;
+            if (cardId == 9907651 && enemies != null)
+            {
+                for (int i = 0; i < enemies.Count; i++)
+                {
+                    var e = enemies[i];
+                    if (e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9070551 && card.IsValidTarget(ally, card, e))
+                        return e;
+                }
+                return card.IsValidTarget(ally, card, ally) ? ally : null;
+            }
+            if ((cardId == 9907641 || cardId == 9907642) && allies != null)
+            {
+                BattleUnitModel neediest = null;
+                float bestNeed = float.NegativeInfinity;
+                for (int i = 0; i < allies.Count; i++)
+                {
+                    var a = allies[i];
+                    if (a == null || a.IsKnockout() || !card.IsValidTarget(ally, card, a))
+                        continue;
+                    float need = cardId == 9907641
+                        ? (a.MaxHp > 0 ? 1f - (a.hp / (float)a.MaxHp) : 0f)
+                        : ((a.breakDetail != null && a.breakDetail.GetDefaultBreakGauge() > 0)
+                            ? 1f - (a.breakDetail.breakGauge / (float)a.breakDetail.GetDefaultBreakGauge())
+                            : 0f);
+                    if (cardId == 9907642 && a.IsBreakLifeZero()) need -= 0.5f;
+                    if (need > bestNeed)
+                    {
+                        bestNeed = need;
+                        neediest = a;
+                    }
+                }
+                if (neediest != null)
+                    return neediest;
+            }
 
             bool onlyAlly = card.IsOnlyAllyUnit();
             bool targetSelf = card.IsTargetableSelf();
@@ -1270,6 +1473,9 @@ namespace RuinaCompanionBridge
             {
                 var ally = allies[ai];
                 if (ally?.cardSlotDetail?.cardAry == null) continue;
+                // Never treat a Charmed librarian's suicidal Enchanted card (#9908131) as a safe intercept.
+                if (HasCustomBuf<BattleUnitBuf_BigBird_Charm>(ally) || HasCustomBuf<BattleUnitBuf_Final_BigBird_Charm>(ally))
+                    continue;
                 var ary = ally.cardSlotDetail.cardAry;
                 for (int s = 0; s < ary.Count; s++)
                 {
@@ -1472,7 +1678,87 @@ namespace RuinaCompanionBridge
                 }
                 var attemptedInstances = new HashSet<BattleDiceCardModel>();
                 int instantCastCount = 0;
+                bool switchedStanceOrManifest = false;
                 BattleUnitModel instantTarget = FindFirstTargetableEnemy(ally, enemies);
+                bool hasPurpleTearPassive = UnitHasPassive<PassiveAbility_250127>(ally);
+                int desiredStanceCard = 0;
+                if (hasPurpleTearPassive)
+                {
+                    if (activeStageId == 209004)
+                        desiredStanceCard = 609023; // Guard Stance (Blockma + Awe/debuff immunity)
+                    else if (activeStageId == 208004)
+                    {
+                        BattleUnitModel apocUnit = null;
+                        if (enemies != null)
+                        {
+                            for (int ei = 0; ei < enemies.Count; ei++)
+                            {
+                                var e = enemies[ei];
+                                if (e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9080541)
+                                {
+                                    apocUnit = e;
+                                    break;
+                                }
+                            }
+                        }
+                        if (apocUnit != null)
+                        {
+                            bool hasBigEye = false;
+                            for (int ai2 = 0; ai2 < allies.Count; ai2++)
+                            {
+                                if (HasCustomBuf<BattleUnitBuf_Final_ApocalypseBird_BigEye>(allies[ai2]))
+                                {
+                                    hasBigEye = true;
+                                    break;
+                                }
+                            }
+                            if (hasBigEye || (ally.MaxHp > 0 && ally.hp < ally.MaxHp * 0.55f))
+                                desiredStanceCard = simLight >= 2 ? 609023 : 0; // Guard vs Big Eyes (Charm/Paralysis/PowerNull immunity) & low HP
+                            else if (HasCustomBuf<BattleUnitBuf_Final_ApocalypseBird_SmallBeak>(apocUnit))
+                                desiredStanceCard = simLight >= 2 ? 609022 : 0; // Blunt vs Small Beak
+                            else if (HasCustomBuf<BattleUnitBuf_Final_ApocalypseBird_LongArm>(apocUnit))
+                                desiredStanceCard = simLight >= 2 ? 609021 : 0; // Pierce vs Long Arms
+                            else
+                                desiredStanceCard = simLight >= 2 ? 609023 : 0;
+                        }
+                        else
+                        {
+                            bool justitiaAlive = false;
+                            bool beakAlmostDead = false;
+                            if (enemies != null)
+                            {
+                                for (int ei = 0; ei < enemies.Count; ei++)
+                                {
+                                    var e = enemies[ei];
+                                    if (e == null || e.IsKnockout()) continue;
+                                    int eid = e.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                                    if (eid == 9080531)
+                                        justitiaAlive = true;
+                                    else if (eid == 9080521 && e.IsBreakLifeZero() && e.hp <= 220f)
+                                        beakAlmostDead = true;
+                                }
+                            }
+                            if (justitiaAlive)
+                                desiredStanceCard = simLight >= 1 ? 609022 : 0; // Blunt vs Justitia (100 BP Turn-1 stagger; costs 1 Light, draws 4 fresh Blunt cards)
+                            else if (beakAlmostDead && simLight >= 1)
+                                desiredStanceCard = 609022; // Pre-switch to Blunt on Beak's death turn so PT starts Justitia Turn 1 in Blunt Stance
+                            else
+                                desiredStanceCard = 609023; // Guard on Big Bird/Beak
+                        }
+                    }
+                    else if (activeStageId == 207005)
+                    {
+                        desiredStanceCard = bossCtx.IsWizardFight ? 0 : 609020; // Never switch during False Throne
+                    }
+                    else if (activeStageId == 206005)
+                    {
+                        desiredStanceCard = (ally.MaxHp > 0 && ally.hp < ally.MaxHp * 0.45f) ? 609023 : 609020;
+                    }
+                    else if (activeStageId == 70003)
+                    {
+                        desiredStanceCard = 609023; // Permanent Guard Stance: 100% immune to Bleed/Binding/Paralysis + Block-Stagger!
+                    }
+                }
 
                 for (int ci = 0; ci < allCandidates.Count && instantCastCount < 8; ci++)
                 {
@@ -1484,19 +1770,64 @@ namespace RuinaCompanionBridge
                         continue;
                     attemptedInstances.Add(cand);
 
+                    if (ally.allyCardDetail == null || (!allCandidates[ci].IsEgo && !ally.allyCardDetail.GetHand().Contains(cand)))
+                        continue;
+
                     int cardCost = cand.GetCost();
                     if (cardCost > simLight || !ally.CheckCardAvailableForPlayer(cand))
                         continue;
                     if (GetResourcePenalty(ally, cand) < -5f)
                         continue;
-                    if (IsSelfImmobilizeCard(cand) && !ally.IsImmune(KeywordBuf.Stun))
+                    if (IsSelfImmobilizeCard(cand) && !ally.IsImmune(KeywordBuf.Stun) && !HasCustomBuf<BattleUnitBuf_purpleDefense>(ally))
                         continue;
 
                     string scriptName = cand.XmlData != null ? cand.XmlData.Script : null;
                     int instCardId = cand.GetID() != null ? cand.GetID().id : 0;
+                    // Phase 5 False Throne (207005): each librarian may claim AT MOST ONE Role card (9907501..9907505).
+                    if (instCardId >= 9907501 && instCardId <= 9907505)
+                    {
+                        if (HasCustomBuf<BattleUnitBuf_Wizard_Role>(ally))
+                            continue;
+                        // Give Chesed (allies[0], Speed III) Scarecrow so he can uncover all 4 Crystal Children in 1 turn.
+                        if (ally == allies[0]
+                            && !string.Equals(scriptName, "wizard_scarecrow", StringComparison.OrdinalIgnoreCase)
+                            && ally.allyCardDetail.GetHand().Exists(hc => hc != null && string.Equals(hc.XmlData?.Script, "wizard_scarecrow", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            continue;
+                        }
+                    }
                     // Never trigger Price of Silence's 25% team-wide HP drain card (990204 / hokma2_librarian).
                     if (instCardId == 990204 || string.Equals(scriptName, "hokma2_librarian", StringComparison.OrdinalIgnoreCase))
                         continue;
+                    if (instCardId >= 609020 && instCardId <= 609023)
+                    {
+                        if (!hasPurpleTearPassive || instCardId != desiredStanceCard)
+                            continue;
+                    }
+                    // On 206005, avoid manifesting Red Mist E.G.O. during Wolf Stealth / low-HP Wolf so PassiveAbility_250422 doesn't self-stagger E.G.O. away.
+                    if (instCardId == 607008 && activeStageId == 206005 && enemies != null)
+                    {
+                        bool deferEgoForWolf = false;
+                        for (int wi = 0; wi < enemies.Count; wi++)
+                        {
+                            var we = enemies[wi];
+                            if (we != null && !we.IsKnockout() && (we.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9060521)
+                            {
+                                if (!we.IsTargetable(ally) || we.hp <= 170f)
+                                    deferEgoForWolf = true;
+                                break;
+                            }
+                        }
+                        if (deferEgoForWolf)
+                            continue;
+                    }
+                    bool isPriorityStageInstant = instCardId == 607008
+                        || instCardId == 9907651
+                        || instCardId == 9907631
+                        || instCardId == 9907641
+                        || instCardId == 9907642
+                        || instCardId == 9907621
+                        || (instCardId >= 9907501 && instCardId <= 9907505);
 
                     bool isSilenceCard = string.Equals(scriptName, "silence_emotion_silence", StringComparison.OrdinalIgnoreCase);
                     if (isSilenceCard)
@@ -1536,8 +1867,10 @@ namespace RuinaCompanionBridge
                     }
                     else if (string.Equals(scriptName, "yanInstantEnergy", StringComparison.OrdinalIgnoreCase))
                     {
-                        // Spending this when not starved steals Light from next round.
-                        if (simLight > 0)
+                        // Spending this when not starved steals Light from next round; allow <= 3 on 208004 Justitia/Twilight.
+                        int maxLightForYanEnergy = (activeStageId == 208004 && enemies != null && enemies.Exists(e =>
+                            e != null && !e.IsKnockout() && ((e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9080531 || (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9080541))) ? 3 : 0;
+                        if (simLight > maxLightForYanEnergy)
                             continue;
                     }
                     else if (string.Equals(scriptName, "black_4th_afterimage", StringComparison.OrdinalIgnoreCase))
@@ -1547,7 +1880,7 @@ namespace RuinaCompanionBridge
                         if (!hasNeg)
                             continue;
                     }
-                    else if (cardCost > 0 && massReserveLight > 0 && simLight - cardCost < massReserveLight)
+                    else if (!isPriorityStageInstant && cardCost > 0 && massReserveLight > 0 && simLight - cardCost < massReserveLight)
                     {
                         // Preserve Light needed to answer an incoming Mass Attack.
                         continue;
@@ -1563,6 +1896,8 @@ namespace RuinaCompanionBridge
                         ally.cardSlotDetail.AddCard(cand, chosenTarget, 0, false);
                         usedCards.Add(cand);
                         instantCastCount++;
+                        if ((instCardId >= 609020 && instCardId <= 609023) || instCardId == 607008)
+                            switchedStanceOrManifest = true;
                         if (cand.XmlData != null && cand.XmlData.IsFloorEgo())
                             sharedUsedFloorEgo.Add(cand);
                         simLight = Math.Max(0, ally.cardSlotDetail.PlayPoint - ally.cardSlotDetail.ReservedPlayPoint);
@@ -1572,6 +1907,36 @@ namespace RuinaCompanionBridge
                     catch (Exception iex)
                     {
                         AutoBattleLog.Write("Instant card error (" + cand.GetName() + "): " + iex.Message);
+                    }
+                }
+
+                if (switchedStanceOrManifest)
+                {
+                    hand = ally.allyCardDetail.GetHand();
+                    personalEgo = ally.personalEgoDetail != null ? ally.personalEgoDetail.GetHand() : null;
+                    allCandidates = new List<CandidateCard>();
+                    if (hand != null)
+                    {
+                        for (int i = 0; i < hand.Count; i++)
+                            if (hand[i] != null) allCandidates.Add(new CandidateCard { Card = hand[i], IsEgo = false });
+                    }
+                    if (personalEgo != null)
+                    {
+                        for (int i = 0; i < personalEgo.Count; i++)
+                        {
+                            var pc = personalEgo[i];
+                            if (pc != null && (!isSynced || !IsSyncEgoCard(pc)))
+                                allCandidates.Add(new CandidateCard { Card = pc, IsEgo = true });
+                        }
+                    }
+                    if (floorEgoHand != null)
+                    {
+                        for (int i = 0; i < floorEgoHand.Count; i++)
+                        {
+                            var fc = floorEgoHand[i];
+                            if (fc != null && !sharedUsedFloorEgo.Contains(fc) && (!isSynced || !IsSyncEgoCard(fc)))
+                                allCandidates.Add(new CandidateCard { Card = fc, IsEgo = true });
+                        }
                     }
                 }
 
@@ -1662,6 +2027,7 @@ namespace RuinaCompanionBridge
             // Pass 2: Global best-move-first across all remaining open librarian Speed Dice
             bool massPriorityActive = true;
             int queuedFloorEgoMassCount = 0;
+            bool philipMassQueuedThisRound = false;
             while (true)
             {
                 for (int si = 0; si < allyStates.Count; si++)
@@ -1808,6 +2174,35 @@ namespace RuinaCompanionBridge
                                     continue;
                                 if (enemies.Count == 1 && enemies[0] != null && enemies[0].hp <= 45f && !enemies[0].IsInvincibleHp(ally))
                                     continue;
+                            }
+                            if (bossCtx.IsPhilipEnsembleFight && isMass)
+                            {
+                                if (ally.hp < 35f && enemies.Count > 1)
+                                    continue;
+                                int aliveChildren = 0;
+                                BattleUnitModel philipUnit = null;
+                                for (int pi = 0; pi < enemies.Count; pi++)
+                                {
+                                    var pe = enemies[pi];
+                                    if (pe == null || pe.IsKnockout()) continue;
+                                    int pid = (pe.UnitData?.unitData?.EnemyUnitId != null) ? pe.UnitData.unitData.EnemyUnitId.id : 0;
+                                    if (pid == 1301021) aliveChildren++;
+                                    else if (pid == 1301011) philipUnit = pe;
+                                }
+                                bool p3 = philipUnit != null && philipUnit.passiveDetail?.PassiveList?.Exists(p => p is PassiveAbility_1301014) == true;
+                                if (philipMassQueuedThisRound && !p3)
+                                    continue;
+                                if (aliveChildren == 0 && philipUnit != null)
+                                {
+                                    bool p1 = philipUnit.passiveDetail?.PassiveList?.Exists(p => p is PassiveAbility_1301012) == true;
+                                    bool p2 = philipUnit.passiveDetail?.PassiveList?.Exists(p => p is PassiveAbility_1301013) == true;
+                                    if (philipUnit.IsBreakLifeZero()
+                                        && ((p1 && philipUnit.hp <= philipUnit.MaxHp * 0.62f)
+                                            || (p2 && philipUnit.hp <= philipUnit.MaxHp * 0.32f)))
+                                        continue;
+                                    if ((p1 || p2) && philipUnit.breakDetail != null && philipUnit.breakDetail.breakGauge <= 40)
+                                        continue; // Save c5 Mass Attacks for unclamped Phase 3 when Philip staggers from normal cards!
+                                }
                             }
 
                             for (int ei = 0; ei < enemies.Count; ei++)
@@ -2056,6 +2451,8 @@ namespace RuinaCompanionBridge
                 }
                 if (bestIsMass)
                 {
+                    if (bossCtx.IsPhilipEnsembleFight)
+                        philipMassQueuedThisRound = true;
                     var bDice = bestCard.GetBehaviourList();
                     for (int ei = 0; ei < enemies.Count; ei++)
                     {
@@ -2359,6 +2756,7 @@ namespace RuinaCompanionBridge
                 float lowestPrisonHp = float.MaxValue;
                 float lowestRemnantHp = float.MaxValue;
                 int lowestGuardianBp = int.MaxValue;
+                float lowestGuardianHp = float.MaxValue;
                 bool hasGeburaRed = false;
                 bool hasGeburaWolf = false;
                 bool hasGeburaBigWolf = false;
@@ -2488,6 +2886,8 @@ namespace RuinaCompanionBridge
                     else if (eid == 9090511 || eid == 9090521 || eid == 9090512 || eid == 9090513 || eid == 9090514 || eid == 9090515)
                     {
                         ctx.IsHokmaFinalFight = true;
+                        if (eid == 9090521 && HasCustomBuf<BattleUnitBuf_WhiteNight_WeakResist>(e))
+                            ctx.HokmaWhiteNightWeak = true;
                         if (eid == 9090512 && !e.IsBreakLifeZero())
                         {
                             ctx.HokmaGuardiansUnbroken = true;
@@ -2496,6 +2896,15 @@ namespace RuinaCompanionBridge
                             {
                                 lowestGuardianBp = gbp;
                                 ctx.HokmaLowestBpGuardian = e;
+                            }
+                        }
+                        if (eid == 9090512 && !HasCustomBuf<BattleUnitBuf_WhiteNight_SuspenpedAnimation>(e) && e.hp > 2f)
+                        {
+                            ctx.HokmaActiveGuardianCount++;
+                            if (e.hp < lowestGuardianHp)
+                            {
+                                lowestGuardianHp = e.hp;
+                                ctx.HokmaLowestHpGuardian = e;
                             }
                         }
                     }
@@ -3427,18 +3836,25 @@ namespace RuinaCompanionBridge
                         bool targetInDanger = targetIsCharmed
                             || (threat?.TargetAlly != null && (threat.TargetAlly.IsBreakLifeZero() || threat.TargetAlly.hp < 35f));
                         bool isSalvation = enemyCardId == 9908111 || enemyCardId == 9908114;
-                        bool isBiteOff = enemyCardId == 9908113 && targetInDanger;
+                        bool isBlockOrPillar = cardXmlId == 607204 || cardXmlId == 610002 || cardXmlId == 601004;
+                        bool isBiteOffSafe = enemyCardId == 9908113 && targetInDanger && (isBlockOrPillar || effectiveWinRatio >= 0.70f);
                         bool isBinahNullify = cardXmlId == 607204 || cardXmlId == 607201 || cardXmlId == 9908131;
                         if (isSalvation && isBinahNullify)
                             score += 560f;
-                        else if (!allyCharmed && (isSalvation || isBiteOff || targetIsCharmed))
-                            score += (effectiveWinRatio >= 0.65f || isBinahNullify) ? 480f : 260f;
+                        else if (!allyCharmed && (isSalvation || isBiteOffSafe || (targetIsCharmed && enemyCardId != 9908113)))
+                            score += (effectiveWinRatio >= 0.65f || isBinahNullify || isBlockOrPillar) ? 480f : 260f;
                         else if (isSalvation && effectiveWinRatio >= 0.45f)
                             score += 120f;
                     }
                     if (IncomingMassHasCard(incomingMassList, 9908114))
                     {
-                        score += 60f + ComputeCardAvgRoll(ally, card) * 12f; // Prefer highest-rolling cards to survive Darkness (ALL SUM).
+                        float darkSum = GetCardDiceSum(ally, dice);
+                        bool isUrgentSalvationClash = enemyUnitId == 9080511 && enemyCardId == 9908111 && effectiveIsClash;
+                        if (!isUrgentSalvationClash && darkSum < 20f && (ally.cardSlotDetail.cardAry.Exists(s => s != null)
+                            || (ally.allyCardDetail != null && ally.allyCardDetail.GetHand().Exists(hc =>
+                                hc != null && hc != card && hc.GetCost() <= simLight && GetCardDiceSum(ally, hc.GetBehaviourList()) >= 21f))))
+                            return HardVetoScore; // Prevent R3 Darkness (ALL SUM) from hitting Graze/Will bait slots instead of Sturdy/BlindFaith/Overcharge/BiAn
+                        score += 60f + darkSum * 6f; // Directly maximize total dice sum against Darkness (ALL SUM).
                     }
                     if (allyCharmed && (enemyUnitId == 9080101 || enemyUnitId == 9080511))
                     {
@@ -3645,26 +4061,105 @@ namespace RuinaCompanionBridge
                     }
                 }
 
+                if (bossCtx.ActiveStageId == 206005)
+                {
+                    if (cardXmlId == 607008)
+                    {
+                        bool deferEgoForWolf = false;
+                        if (enemies != null)
+                        {
+                            for (int wi = 0; wi < enemies.Count; wi++)
+                            {
+                                var we = enemies[wi];
+                                if (we != null && !we.IsKnockout() && (we.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9060521)
+                                {
+                                    if (!we.IsTargetable(ally) || we.hp <= 170f)
+                                        deferEgoForWolf = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (deferEgoForWolf)
+                            return HardVetoScore;
+                        score += 450f;
+                    }
+                    else if (cardXmlId == 607021)
+                    {
+                        // Great Split: Horizontal clears Melted Corpses / Bats and stacks permanent RedMist Strength on kill.
+                        score += (enemies != null && enemies.Count >= 2) ? 320f : 180f;
+                    }
+                    if (enemyUnitId == 9060531 || enemyUnitId == 9060532 || enemyUnitId == 9060533)
+                    {
+                        int tgtEid = threat?.TargetAlly?.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                        if (effectiveIsClash && enemyCardId == 9906301 && (tgtEid == 9060534 || tgtEid == 9060535))
+                            score += 360f + effectiveWinRatio * 180f; // Intercept Devour before Smile eats a Melted Corpse
+                        if (!alreadyDoomed)
+                            score += 140f + avgHpDmg * 4f;
+                    }
+                    else if ((enemyUnitId == 9060534 || enemyUnitId == 9060535) && !alreadyDoomed)
+                    {
+                        score += 160f + avgHpDmg * 3f; // Clean up Melted Corpses quickly so they cannot feed Smile
+                    }
+                    else if (enemyUnitId == 9060541)
+                    {
+                        if (!alreadyDoomed)
+                            score += 90f + avgHpDmg * 2f;
+                        if (effectiveIsClash && (enemyCardId == 9906414 || enemyCardId == 9906415 || enemyCardId == 9906434 || enemyCardId == 9906435))
+                            score += 150f + effectiveWinRatio * 100f;
+                        else if (effectiveIsClash && enemyCardId == 9906412 && effectiveWinRatio >= 0.45f)
+                            score += 140f; // Deny Elegant Supper heal/blood stack
+                    }
+                    else if (enemyUnitId == 9060551)
+                    {
+                        if (effectiveIsClash && enemyCardId == 9906504)
+                            score += 240f + effectiveWinRatio * 140f;
+                    }
+                    else if (enemyUnitId == 9060552 && !alreadyDoomed)
+                    {
+                        score += 200f + avgHpDmg * 4f;
+                    }
+                    else if (enemyUnitId == 9060553 && !alreadyDoomed)
+                    {
+                        score += 150f + avgHpDmg * 3f;
+                    }
+                }
+
                 if (bossCtx.GeburaFinalWolfEaten && enemyUnitId == 9060521 && !enemy.IsBreakLifeZero())
                 {
-                    score += 120f + avgBpDmg * 2.5f;
+                    score += 460f + avgBpDmg * 9.0f;
                 }
 
                 if (bossCtx.IsChesedFinalLumberjack)
                 {
+                    // Stop Help Me! OnLoseParrying from stacking Lumberjack_Heart_Fragment onto Logging.
+                    if (enemyUnitId == 9070522 && effectiveIsClash)
+                        return HardVetoScore;
+                    if (enemyUnitId == 9070522)
+                        score -= 240f;
                     // PassiveAbility_705211 grants Logging +Power equal to target's unspent Light; spend down to 0 without negative scores causing passes.
                     int remLight = Math.Max(0, simLight - cost);
-                    score += cost * 38f + (remLight == 0 ? 110f : 0f);
+                    score += cost * 75f + (remLight == 0 ? 200f : (remLight == 1 ? 100f : 0f));
 
-                    if (enemyUnitId == 9070522 && !effectiveIsClash && !alreadyDoomed)
-                        score += 65f;
-                    if (effectiveIsClash && enemyUnitId == 9070521 && effectiveWinRatio >= 0.40f)
-                        score += 180f + (threat?.TargetAlly != null ? 60f : 0f);
+                    if (enemyUnitId == 9070521 && !alreadyDoomed)
+                        score += 160f + avgHpDmg * 3.0f;
+                    if (effectiveIsClash && enemyUnitId == 9070521)
+                    {
+                        var tgt = threat?.TargetAlly;
+                        if (tgt != null && tgt != ally && (tgt.IsBreakLifeZero() || (tgt.MaxHp > 0 && tgt.hp < tgt.MaxHp * 0.65f))
+                            && remLight <= 1 && effectiveWinRatio >= 0.40f)
+                        {
+                            score += 320f; // Healthy 0-Light ally intercepts Logging to deny OnKill heal & WarmHeart
+                        }
+                        if (effectiveWinRatio >= 0.40f)
+                            score += 180f + (tgt != null ? 60f : 0f);
+                        else if (effectiveWinRatio < 0.30f && ally.MaxHp > 0 && ally.hp < ally.MaxHp * 0.30f)
+                            score -= 120f;
+                    }
                     if (effectiveIsClash && enemyUnitId == 9070521 && enemyCardId == 9907215)
                     {
                         bool targetingTree = (threat?.TargetAlly?.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9070522;
                         if (effectiveWinRatio >= 0.30f)
-                            score += (targetingTree ? 400f : 280f) + effectiveWinRatio * 180f;
+                            score += (targetingTree ? 520f : 280f) + effectiveWinRatio * (targetingTree ? 220f : 180f);
                         else if (effectiveWinRatio < 0.25f)
                             score -= 100f;
                     }
@@ -3672,12 +4167,45 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsWayBackHomeFight)
                 {
+                    bool wayBackHomeChargingHome = false;
+                    if (threats != null)
+                    {
+                        for (int ti = 0; ti < threats.Count; ti++)
+                        {
+                            int tcid = threats[ti]?.CardData?.card?.GetID()?.id ?? 0;
+                            if (tcid == 9907312 || tcid == 970322)
+                            {
+                                wayBackHomeChargingHome = true;
+                                break;
+                            }
+                        }
+                    }
+                    // Mass Attacks resolve before normal clashes and break 9907312 dice before OnLoseParrying/OnDrawParrying can increment blockedAtkCnt.
+                    if (wayBackHomeChargingHome && isMass)
+                        return HardVetoScore;
+                    if (cardXmlId == 9907315)
+                    {
+                        if (effectiveIsClash && enemyCardId == 9907312)
+                            return 1800f; // A Road Walked Together (0-cost guaranteed counter) beats Gale Kick/normal cards
+                        return HardVetoScore;
+                    }
                     if (enemyUnitId == 9070301 || enemyUnitId == 9070533 || UnitHasPassive<PassiveAbility_703011>(enemy))
                         return HardVetoScore;
+                    bool wbhSlotAlreadyIntercepted = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
                     if (enemyUnitId == 9070303 || enemyUnitId == 9070532 || UnitHasPassive<PassiveAbility_703031>(enemy))
                     {
                         bool catImmune = enemy.GetResistHP(BehaviourDetail.Slash) == AtkResist.Immune
                             && enemy.GetResistBP(BehaviourDetail.Slash) == AtkResist.Immune;
+                        if (wayBackHomeChargingHome && effectiveIsClash && !wbhSlotAlreadyIntercepted && threat?.TargetAlly != null
+                            && HasCustomBuf<BattleUnitBuf_WayBackHome_Target>(threat.TargetAlly)
+                            && effectiveWinRatio >= 0.40f)
+                        {
+                            bool lowBpMarked = threat.TargetAlly.breakDetail != null && threat.TargetAlly.breakDetail.breakGauge <= 25;
+                            if (threat.TargetAlly != ally || lowBpMarked)
+                            {
+                                score += 380f + (lowBpMarked ? 140f : 0f); // Keep marked targets unstaggered before 9907312 resolves
+                            }
+                        }
                         if (catImmune)
                         {
                             if (!effectiveIsClash && !isMass)
@@ -3695,10 +4223,10 @@ namespace RuinaCompanionBridge
                     }
                     else if (enemyUnitId == 9070302 || enemyUnitId == 9070531 || UnitHasPassive<PassiveAbility_703021>(enemy))
                     {
-                        // Friends! Let's Go Home~! (970322) causes instant party wipe if <2 clashes are won/drawn.
-                        if (enemyCardId == 970322 && effectiveIsClash)
-                            score += 300f + effectiveWinRatio * 200f + effectiveAllWinOrDrawProb * 280f;
-                        if (IncomingMassHasCard(incomingMassList, 970323))
+                        // Friends! Let's Go Home~! (970322 / 9907312) causes instant party wipe if <2 clashes are won/drawn.
+                        if ((enemyCardId == 970322 || enemyCardId == 9907312) && effectiveIsClash && !wbhSlotAlreadyIntercepted)
+                            score += 340f + effectiveWinRatio * 220f + effectiveAllWinOrDrawProb * 280f;
+                        if (IncomingMassHasCard(incomingMassList, 970323) || IncomingMassHasCard(incomingMassList, 9907313))
                             score += 160f;
                         if (!alreadyDoomed)
                             score += enemy.IsBreakLifeZero() ? 115f : 55f;
@@ -3715,9 +4243,45 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsWizardFight)
                 {
-                    if (cardXmlId == 9907631)
-                        score += 180f;
-                    if (enemyUnitId == 9070551 && !alreadyDoomed)
+                    if (cardXmlId == 9907652)
+                        score += 140f; // Ozma +2 Strength to 2 allies
+                    string wizardEnemyScript = threat?.CardData?.card?.XmlData?.Script;
+                    if (effectiveIsClash && string.Equals(wizardEnemyScript, "wizard_skull", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool allyHasCourage = HasCustomBuf<BattleUnitBuf_Wizard_Lion_Courage>(ally);
+                        bool tgtHasCourage = threat?.TargetAlly != null && HasCustomBuf<BattleUnitBuf_Wizard_Lion_Courage>(threat.TargetAlly);
+                        bool wizSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                        if (!allyHasCourage && threat?.TargetAlly != ally)
+                            return HardVetoScore; // Non-Lion allies NEVER steal wizard_skull insta-kill
+                        if (allyHasCourage && !tgtHasCourage && !wizSlotTaken)
+                            return 1500f; // Lion ally with Courage redirects wizard_skull safely
+                    }
+                    if (cardXmlId >= 9907622 && cardXmlId <= 9907625)
+                    {
+                        if (enemyUnitId != 9070553)
+                            return HardVetoScore;
+                        bool match = (cardXmlId == 9907622 && HasCustomBuf<BattleUnitBuf_Wizard_Lumberjack>(enemy))
+                            || (cardXmlId == 9907623 && HasCustomBuf<BattleUnitBuf_Wizard_Lion>(enemy))
+                            || (cardXmlId == 9907624 && HasCustomBuf<BattleUnitBuf_Wizard_WaybackHome>(enemy))
+                            || (cardXmlId == 9907625 && HasCustomBuf<BattleUnitBuf_Wizard_Ozma>(enemy));
+                        return match ? 800f : HardVetoScore;
+                    }
+                    if (enemyUnitId == 9070553 && HasCustomBuf<BattleUnitBuf_Wizard_Scarecrow>(ally))
+                    {
+                        // Avoid spending Scarecrow dice on non-matching attacks against Crystal Children while a return card is in hand.
+                        if (ally.allyCardDetail != null && ally.allyCardDetail.GetHand().Exists(hc => hc != null
+                            && ((hc.GetID()?.id ?? 0) >= 9907622 && (hc.GetID()?.id ?? 0) <= 9907625)
+                            && (((hc.GetID()?.id ?? 0) == 9907622 && HasCustomBuf<BattleUnitBuf_Wizard_Lumberjack>(enemy))
+                                || ((hc.GetID()?.id ?? 0) == 9907623 && HasCustomBuf<BattleUnitBuf_Wizard_Lion>(enemy))
+                                || ((hc.GetID()?.id ?? 0) == 9907624 && HasCustomBuf<BattleUnitBuf_Wizard_WaybackHome>(enemy))
+                                || ((hc.GetID()?.id ?? 0) == 9907625 && HasCustomBuf<BattleUnitBuf_Wizard_Ozma>(enemy)))))
+                            score -= 220f;
+                    }
+                    if ((enemyUnitId == 9070552 || enemyUnitId == 9070554) && !alreadyDoomed)
+                        score += 160f + avgHpDmg * 3f;
+                    if (enemyUnitId == 9070551 && !invBp && !enemy.IsBreakLifeZero())
+                        score += 200f + avgBpDmg * 4.5f;
+                    else if (enemyUnitId == 9070551 && !alreadyDoomed)
                         score += 40f;
                 }
 
@@ -3779,6 +4343,9 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsBinahFinalFight)
                 {
+                    int binahAllyCharge = GetStack(ally, KeywordBuf.WarpCharge);
+                    if (cardXmlId == 608004 && enemyUnitId != 9080541 && enemyUnitId != 9080531)
+                        return HardVetoScore; // Never exhaust Nikolai's one-use Disposal on Lamp/Chicks/Beak/Keepers — save for Justitia/Twilight BigEye!
                     if (isMass && enemies != null)
                     {
                         for (int bi = 0; bi < enemies.Count; bi++)
@@ -3793,6 +4360,7 @@ namespace RuinaCompanionBridge
                     BattleUnitModel lowestActiveKeeper = null;
                     float lowestKeeperHp = float.MaxValue;
                     bool beakInAnger = false;
+                    bool beakDoomedStaggered = false;
                     if (enemies != null)
                     {
                         for (int ki = 0; ki < enemies.Count; ki++)
@@ -3810,19 +4378,65 @@ namespace RuinaCompanionBridge
                                     lowestActiveKeeper = ke;
                                 }
                             }
-                            else if (keId == 9080521 && threats != null)
+                            else if (keId == 9080521)
                             {
-                                for (int ti = 0; ti < threats.Count; ti++)
+                                if (ke.IsBreakLifeZero() && ke.hp <= 220f)
+                                    beakDoomedStaggered = true;
+                                if (threats != null)
                                 {
-                                    var t = threats[ti];
-                                    int tcid = t?.CardData?.card?.GetID()?.id ?? 0;
-                                    if (t != null && t.Enemy == ke && (tcid == 9908213 || tcid == 9908214))
+                                    for (int ti = 0; ti < threats.Count; ti++)
                                     {
-                                        beakInAnger = true;
-                                        break;
+                                        var t = threats[ti];
+                                        int tcid = t?.CardData?.card?.GetID()?.id ?? 0;
+                                        if (t != null && t.Enemy == ke && (tcid == 9908213 || tcid == 9908214))
+                                        {
+                                            beakInAnger = true;
+                                            break;
+                                        }
                                     }
                                 }
                             }
+                        }
+                    }
+                    bool binahSlotAlreadyIntercepted = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                    if (enemyUnitId == 9080511 && effectiveIsClash
+                        && !HasCustomBuf<BattleUnitBuf_Final_BigBird_Charm>(ally) && !binahSlotAlreadyIntercepted)
+                    {
+                        bool lampDarkActive = HasCustomBuf<BattleUnitBuf_Final_BigBird_Darkness>(enemy)
+                            || IncomingMassHasCard(incomingMassList, 9908114);
+                        bool isBlockOrPillar = cardXmlId == 607204 || cardXmlId == 610002 || cardXmlId == 601004;
+                        bool isPowerNullCrusher = cardXmlId == 611006 || cardXmlId == 506004 || cardXmlId == 610002
+                            || cardXmlId == 601004 || cardXmlId == 610010 || cardXmlId == 607201;
+                        float lampAvgRoll = ComputeCardAvgRoll(ally, card);
+                        if (enemyCardId == 9908111)
+                        {
+                            bool isMyongestPt = UnitHasPassive<PassiveAbility_250127>(ally)
+                                && UnitHasPassive<PassiveAbility_250322>(ally)
+                                && UnitHasPassive<PassiveAbility_250024>(ally);
+                            float cardBonus = cardXmlId == 607204 ? 480f
+                                : (cardXmlId == 607201 ? 420f
+                                : (isMyongestPt && isPowerNullCrusher ? 360f
+                                : (cardXmlId == 610002 && !isMyongestPt && lampAvgRoll < 9f ? 40f
+                                : (isPowerNullCrusher ? 280f
+                                : (lampAvgRoll < 7.5f ? -140f : 60f)))));
+                            score += 380f + effectiveWinRatio * 180f + cardBonus;
+                        }
+                        else if (enemyCardId == 9908113)
+                        {
+                            if (lampDarkActive && !isBlockOrPillar)
+                                score -= 280f; // Don't suicide offense cards into Power-Null Bite Off; kill Eyeball Chicks instead
+                            else if (isBlockOrPillar)
+                                score += 260f + effectiveWinRatio * 120f;
+                        }
+                        else if (enemyCardId == 9908112 && HasCustomBuf<BattleUnitBuf_Final_BigBird_Darkness>(enemy))
+                        {
+                            // Under R4 Darkness (NullifyPower), Brood rolls 22/22/22 and kills Charmed allies unopposed!
+                            bool broodTargetVulnerable = threat?.TargetAlly != null
+                                && (HasCustomBuf<BattleUnitBuf_Final_BigBird_Charm>(threat.TargetAlly)
+                                    || threat.TargetAlly.IsBreakLifeZero()
+                                    || threat.TargetAlly.hp < 95f);
+                            if (broodTargetVulnerable)
+                                score += isBlockOrPillar ? 520f : (CountAttackDice(dice) == 0 || lampAvgRoll >= 7.5f ? 280f : 80f);
                         }
                     }
                     if (enemyUnitId == 9080521)
@@ -3836,13 +4450,21 @@ namespace RuinaCompanionBridge
                         {
                             score += 180f;
                         }
+                        else if (!effectiveIsClash && cost >= 4 && enemy.IsBreakLifeZero() && enemy.hp <= 220f)
+                        {
+                            return HardVetoScore; // Preserve Light/nukes entering Phase 3 Justitia Turn 1
+                        }
+                        else if (!effectiveIsClash && alreadyDoomed && enemy.IsBreakLifeZero() && cost >= 1)
+                        {
+                            return HardVetoScore; // Save every Light/nuke for Phase 3 Justitia Turn-1 100 BP stagger
+                        }
                         else if (!effectiveIsClash && !alreadyDoomed)
                         {
                             if (keepersHaveVigil && !beakInAnger)
                                 score -= 120f; // Avoid feeding +Strength to Keepers while SmallBird_Vigil_Final is active.
                             else
                             {
-                                score += 260f + avgHpDmg * 2.5f + avgBpDmg * (beakInAnger ? 4.0f : 2.5f);
+                                score += 300f + avgHpDmg * 3.0f + avgBpDmg * (beakInAnger ? 5.0f : 3.5f);
                                 if (enemy.hp <= 100f || enemy.IsBreakLifeZero())
                                     score += 120f;
                             }
@@ -3851,6 +4473,10 @@ namespace RuinaCompanionBridge
                     else if (enemyUnitId == 9080522)
                     {
                         // Immortal Keepers revive after 3 turns; neutralize them while SmallBird_Vigil_Final is up.
+                        if (beakDoomedStaggered && (isMass || cost >= 2))
+                            return HardVetoScore; // Keepers vanish when Beak dies; save Light for Phase 3 Justitia Turn-1 stagger
+                        if (beakDoomedStaggered && cost >= 1)
+                            score -= 220f; // Keepers vanish when Beak dies; save every Light for Justitia
                         bool keeperAtkCard = enemyCardId == 9908221 || enemyCardId == 9908222 || enemyCardId == 9908223;
                         if (effectiveIsClash && keeperAtkCard && effectiveWinRatio >= 0.45f)
                         {
@@ -3873,32 +4499,41 @@ namespace RuinaCompanionBridge
                     {
                         if (enemyUnitId == 9080532)
                         {
-                            // Phase 3 Runaway Birds trigger Piercing Shriek when damaged; burst Justitia (9080531) directly.
+                            // Phase 3 Runaway Birds trigger Piercing Shriek when damaged; block Terrified Flutter with pure Def cards to stop +1 Sin transfer without waking them.
                             int atkCount = CountAttackDice(dice);
                             if (atkCount > 0)
                                 score -= (effectiveIsClash && threat?.TargetAlly != null && threat.TargetAlly.IsBreakLifeZero()) ? 40f : 220f;
+                            else if (effectiveIsClash && enemyCardId == 9908321 && !binahSlotAlreadyIntercepted)
+                                score += 160f;
                             else if (effectiveIsClash)
                                 score += 20f;
                         }
                         else
                         {
-                            score += 65f;
+                            BattleUnitModel lowestChick = null;
+                            float lowestChickHp = float.MaxValue;
                             if (enemies != null)
                             {
-                                bool isLowest = true;
                                 for (int ki = 0; ki < enemies.Count; ki++)
                                 {
                                     var ke = enemies[ki];
                                     int keId = ke?.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
-                                    if (ke != null && !ke.IsKnockout() && ke != enemy && keId == enemyUnitId && ke.hp < enemy.hp)
+                                    if (ke == null || ke.IsKnockout() || keId != 9080512) continue;
+                                    float kQueued = queuedDmg != null && queuedDmg.TryGetValue(ki, out float kq) ? kq : 0f;
+                                    if (ke.hp - kQueued <= 0f) continue;
+                                    if (ke.hp < lowestChickHp)
                                     {
-                                        isLowest = false;
-                                        break;
+                                        lowestChickHp = ke.hp;
+                                        lowestChick = ke;
                                     }
                                 }
-                                if (isLowest)
-                                    score += 85f;
                             }
+                            if (enemy == lowestChick)
+                                score += 360f + avgHpDmg * 4.0f; // Focus-kill one Eyeball Chick at a time so Lamp hits Weak:15/Disarm:15 by R4
+                            else if (lowestChick != null && !effectiveIsClash)
+                                score -= 80f;
+                            else
+                                score += 180f + avgHpDmg * 3.5f;
                         }
                     }
                     else if (enemyUnitId == 9080531)
@@ -3916,23 +4551,145 @@ namespace RuinaCompanionBridge
                                 }
                             }
                         }
-                        if (isMass && finalRunawayAlive)
+                        bool emergencyCeaselessBreak = IncomingMassHasCard(incomingMassList, 9908312)
+                            && enemy.breakDetail != null && enemy.breakDetail.breakGauge <= 45;
+                        if (isMass && finalRunawayAlive && !emergencyCeaselessBreak)
                             return HardVetoScore;
+                        if (IncomingMassHasCard(incomingMassList, 9908312))
+                        {
+                            float sumForCeaseless = GetCardDiceSum(ally, dice);
+                            if (sumForCeaseless < 16f && (hasCheaperCard || ally.cardSlotDetail.cardAry.Exists(s => s != null)))
+                            {
+                                bool hasStrongerAffordable = ally.allyCardDetail != null && ally.allyCardDetail.GetHand().Exists(hc =>
+                                    hc != null && hc != card && hc.GetCost() <= simLight && GetCardDiceSum(ally, hc.GetBehaviourList()) >= 16f);
+                                if (hasStrongerAffordable)
+                                    return HardVetoScore; // Don't leave weak dice open to lose Ceaseless Judgement Mass Summation
+                            }
+                        }
                         if (effectiveIsClash && enemyCardId == 9908311)
                         {
                             int allySin = GetCustomBufStack<BattleUnitBuf_LongBird_Sin_Final>(ally);
-                            score += allySin >= 5 ? -200f : (allySin < 4 ? 140f : 0f);
+                            int tgtSin = threat?.TargetAlly != null ? GetCustomBufStack<BattleUnitBuf_LongBird_Sin_Final>(threat.TargetAlly) : 0;
+                            if (tgtSin >= 5 && (allySin < 5 || HasCustomBuf<BattleUnitBuf_purpleDefense>(ally)))
+                                score += 380f;
+                            else
+                                score += allySin >= 5 ? -200f : (allySin < 4 ? 140f : 0f);
                         }
-                        else if (!alreadyDoomed)
-                            score += 280f + avgHpDmg * 8f + avgBpDmg * 2f;
+                        else if (effectiveIsClash && !binahSlotAlreadyIntercepted
+                            && (enemyCardId == 9908313 || enemyCardId == 9908315
+                                || (enemyCardId == 9908314 && (threat?.TargetAlly != null || cardXmlId == 607204 || effectiveWinRatio >= 0.85f)))
+                            && effectiveWinRatio >= 0.50f)
+                        {
+                            score += 220f + effectiveWinRatio * 140f; // Prevent Justitia from transferring Sin via hit
+                        }
+                        else if (effectiveIsClash && binahSlotAlreadyIntercepted && !enemy.IsBreakLifeZero()
+                            && (enemyCardId == 9908313 || enemyCardId == 9908314 || enemyCardId == 9908315))
+                        {
+                            score -= 160f; // Avoid double-clashing an already-intercepted Justitia slot
+                        }
+                        if (!alreadyDoomed)
+                        {
+                            if (!enemy.IsBreakLifeZero())
+                            {
+                                bool hasBetterBpCard = cost == 0 && simLight >= 1 && ally.allyCardDetail != null
+                                    && ally.allyCardDetail.GetHand().Exists(hc => hc != null && hc != card && hc.GetCost() >= 1 && hc.GetCost() <= simLight);
+                                score += 420f + avgBpDmg * 24.0f + avgHpDmg * 6.0f
+                                    + (cost >= 2 && avgBpDmg >= 14f ? 140f : (cost >= 2 ? 120f : 0f))
+                                    + (cardXmlId == 608011 ? 160f : 0f)
+                                    + (cardXmlId == 608004 && binahAllyCharge >= 20 ? 220f : 0f)
+                                    - (hasBetterBpCard ? 120f : 0f);
+                                if (IncomingMassHasCard(incomingMassList, 9908312)
+                                    && enemy.breakDetail != null && enemy.breakDetail.breakGauge <= 45)
+                                {
+                                    int ceaselessSpd = 6;
+                                    if (incomingMassList != null)
+                                    {
+                                        for (int mi = 0; mi < incomingMassList.Count; mi++)
+                                        {
+                                            var mt = incomingMassList[mi];
+                                            if (mt != null && (mt.CardData?.card?.GetID()?.id ?? 0) == 9908312)
+                                            {
+                                                ceaselessSpd = mt.Speed;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if (mySpeed > ceaselessSpd)
+                                        score += (isMass ? 950f : 480f) + avgBpDmg * 10f; // Faster Mass Attack can stagger Justitia in ExecuteFarAreaPlay before Ceaseless Judgement!
+                                }
+                            }
+                            else
+                            {
+                                score += 280f + avgHpDmg * 8f + avgBpDmg * 2f;
+                            }
+                        }
+                        else if (enemy.IsBreakLifeZero() && cost >= 3)
+                        {
+                            score -= 200f; // Preserve Light/nukes entering Phase 4 Twilight Turn 1
+                        }
                     }
                     else if (enemyUnitId == 9080541 && !alreadyDoomed)
                     {
+                        // Mass protection for Surveillance (#9908521), Brilliant Eyes (#9908522), Peace for All (#9908516), & Eternal Peace (#9908523).
+                        if (IncomingMassHasCard(incomingMassList, 9908516) || IncomingMassHasCard(incomingMassList, 9908521)
+                            || IncomingMassHasCard(incomingMassList, 9908522) || IncomingMassHasCard(incomingMassList, 9908523))
+                        {
+                            float twSum = GetCardDiceSum(ally, dice);
+                            if (twSum < 20f && (ally.cardSlotDetail.cardAry.Exists(s => s != null)
+                                || (ally.allyCardDetail != null && ally.allyCardDetail.GetHand().Exists(hc =>
+                                    hc != null && hc != card && hc.GetCost() <= simLight && GetCardDiceSum(ally, hc.GetBehaviourList()) >= 21f))))
+                                return HardVetoScore; // Never leave Graze/Will/EnergyConversion as Mass bait alongside BlindFaith/Overcharge/Sturdy/BiAn
+                        }
                         // PassiveAbility_805512: Twilight is HP-Immune until Eggs crack via stagger (BP damage).
-                        score += 90f + avgBpDmg * 5.0f;
-                        if (effectiveIsClash && (enemyCardId == 9908522 || enemyCardId == 9908516 || enemyCardId == 9908531) && effectiveWinRatio >= 0.35f)
-                            score += 180f + effectiveWinRatio * 100f;
-                        else if (effectiveIsClash && (cardXmlId == 607204 || cardXmlId == 607201 || cardXmlId == 607202))
+                        bool bigEyeActive = HasCustomBuf<BattleUnitBuf_Final_ApocalypseBird_BigEye>(ally);
+                        bool smallBeakActive = HasCustomBuf<BattleUnitBuf_Final_ApocalypseBird_SmallBeak>(enemy);
+                        bool longArmActive = HasCustomBuf<BattleUnitBuf_Final_ApocalypseBird_LongArm>(enemy);
+                        bool allEggsCracked = !bigEyeActive && !smallBeakActive && !longArmActive;
+                        bool matchesEggVuln = false;
+                        if (!allEggsCracked && dice != null)
+                        {
+                            BehaviourDetail wantDetail = bigEyeActive ? BehaviourDetail.Slash
+                                : (smallBeakActive ? BehaviourDetail.Hit : BehaviourDetail.Penetrate);
+                            int matchCnt = 0;
+                            for (int di = 0; di < dice.Count; di++)
+                            {
+                                if (dice[di] != null && dice[di].Type == BehaviourType.Atk && dice[di].Detail == wantDetail)
+                                    matchCnt++;
+                            }
+                            matchesEggVuln = matchCnt > 0 && avgBpDmg >= 10f;
+                        }
+                        if (!enemy.IsBreakLifeZero())
+                        {
+                            float finishEggBonus = (enemy.breakDetail != null && enemy.breakDetail.breakGauge <= 90)
+                                ? (140f + avgBpDmg * 6.0f)
+                                : 0f;
+                            if (!allEggsCracked)
+                            {
+                                float disposalBonus = (cardXmlId == 608004 && binahAllyCharge >= 20)
+                                    ? (bigEyeActive ? 420f : 260f)
+                                    : 0f;
+                                score += 140f + avgBpDmg * 16.0f + finishEggBonus
+                                    + (matchesEggVuln ? 180f : 0f)
+                                    + (cardXmlId == 608011 ? 160f : 0f)
+                                    + disposalBonus;
+                            }
+                            else
+                            {
+                                score += 240f + avgHpDmg * 8.0f + avgBpDmg * 4.0f + finishEggBonus
+                                    + (cardXmlId == 608004 && binahAllyCharge >= 20 ? 260f : 0f);
+                            }
+                        }
+                        else
+                        {
+                            score += 220f + avgHpDmg * 6.0f + avgBpDmg * 2.0f
+                                + (cardXmlId == 608004 && binahAllyCharge >= 20 ? 220f : 0f);
+                        }
+                        if (effectiveIsClash && effectiveWinRatio < 0.35f && cardXmlId != 607204)
+                            score -= 180f; // Avoid suicide clashes (e.g. Degraded Fairy into Light Illuminating the Forest #9908514)
+                        else if (effectiveIsClash && !binahSlotAlreadyIntercepted
+                            && (enemyCardId == 9908521 || enemyCardId == 9908522 || enemyCardId == 9908516 || enemyCardId == 9908531 || enemyCardId == 9908532 || enemyCardId == 9908541 || enemyCardId == 9908542) && effectiveWinRatio >= 0.35f)
+                            score += 220f + effectiveWinRatio * 150f + (cardXmlId == 607204 ? 150f : (cardXmlId == 611006 || cardXmlId == 601004 || cardXmlId == 610002 ? 90f : 0f));
+                        else if (effectiveIsClash && !binahSlotAlreadyIntercepted && (cardXmlId == 607204 || cardXmlId == 607201 || (cardXmlId == 607202 && effectiveWinRatio >= 0.55f)))
                             score += 95f;
                     }
                 }
@@ -3945,13 +4702,48 @@ namespace RuinaCompanionBridge
                             return 700f;
                         return HardVetoScore;
                     }
+                    bool whiteNightCallingApostles = false;
+                    if (threats != null)
+                    {
+                        for (int ti = 0; ti < threats.Count; ti++)
+                        {
+                            var th = threats[ti];
+                            if (th != null && (th.CardData?.card?.GetID()?.id ?? 0) == 9909112)
+                            {
+                                whiteNightCallingApostles = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (whiteNightCallingApostles && isMass)
+                        return HardVetoScore; // Prevent Mass Attacks (e.g. Pu Lao) from breaking #9909112 before OnUseCard marks sacrificial assistants
+                    bool saviourMassIncoming = IncomingMassHasCard(incomingMassList, 9909113);
+                    int hokmaAllyCharge = GetStack(ally, KeywordBuf.WarpCharge);
                     var tAlly = threat?.TargetAlly;
+                    // R12 Rise and Serve Me (#9909112): redirect onto sacrificial assistant so Xiao & Nikolai survive.
+                    if (enemyUnitId == 9090521 && enemyCardId == 9909112)
+                    {
+                        bool allyIsSeph = ally.UnitData?.unitData != null && ally.UnitData.unitData.isSephirah;
+                        int allyBookId = ally.Book?.GetBookClassInfoId()?.id ?? 0;
+                        int tgtBookId = tAlly?.Book?.GetBookClassInfoId()?.id ?? 0;
+                        bool allyIsCoreDps = allyBookId == 250036 || allyBookId == 250023; // Xiao or Nikolai
+                        bool tgtIsCoreDps = tgtBookId == 250036 || tgtBookId == 250023;
+                        bool slotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                        if (allyIsCoreDps)
+                            return HardVetoScore; // Xiao & Nikolai NEVER target/steal Rise and Serve Me
+                        if (effectiveIsClash && tgtIsCoreDps && !allyIsSeph && !slotTaken)
+                            return 1600f; // Sacrificial assistants (Yan/Esther) redirect each 9909112 once off Xiao & Nikolai
+                        if (effectiveIsClash && !tgtIsCoreDps && !allyIsSeph && tAlly != ally)
+                            return HardVetoScore; // Never let one assistant steal BOTH 9909112 cards
+                        if (effectiveIsClash && tAlly == ally)
+                            score -= 40f; // Let 9909112 resolve cleanly on the sacrificial assistant
+                    }
                     if (effectiveIsClash && tAlly != null)
                     {
-                        if (tAlly.UnitData?.unitData != null
-                            && tAlly.UnitData.unitData.isSephirah && tAlly.hp < tAlly.MaxHp * 0.7f)
+                        if (tAlly.UnitData?.unitData != null && tAlly.UnitData.unitData.isSephirah
+                            && (tAlly.hp < tAlly.MaxHp * 0.75f || (tAlly.breakDetail != null && tAlly.breakDetail.breakGauge < 25)))
                         {
-                            score += 110f;
+                            score += 180f;
                         }
                         if (tAlly.IsBreakLifeZero() || tAlly.hp < tAlly.MaxHp * 0.55f
                             || (tAlly.breakDetail != null && tAlly.breakDetail.breakGauge < 20))
@@ -3959,48 +4751,104 @@ namespace RuinaCompanionBridge
                             score += 140f;
                         }
                     }
+                    bool hokmaBlockmaTank = ally.UnitData?.unitData != null && ally.UnitData.unitData.isSephirah
+                        && HasCustomBuf<BattleUnitBuf_purpleDefense>(ally);
+                    if (hokmaBlockmaTank)
+                    {
+                        if (cardXmlId == 603007 && hokmaAllyCharge >= 3 && simLight <= 5)
+                            score += 320f; // Energy Conversion keeps Blockma Hokma Light topped up
+                        else if (cardXmlId == 611007 && simLight <= 4)
+                            score += 160f; // Keep Will of the City cycling Light/hand
+                        else if (cost >= 3 && simLight - cost == 0 && remainingOpenDice >= 2)
+                        {
+                            bool allyHasEnergyConv = ally.allyCardDetail != null && ally.allyCardDetail.GetHand().Exists(hc => hc != null && (hc.GetID()?.id ?? 0) == 603007);
+                            if (allyHasEnergyConv || hasCheaperCard)
+                                score -= 90f; // Avoid burning last 3 Light on a 3rd Bi An instead of Energy Conversion / cheaper Guard
+                        }
+                    }
+                    if (saviourMassIncoming && !hokmaBlockmaTank)
+                    {
+                        int activeDiceCnt = CountActiveDice(dice);
+                        float massAvgRoll = activeDiceCnt > 0 ? GetCardDiceSum(ally, dice) / activeDiceCnt : 0f;
+                        if (activeDiceCnt >= 3 && massAvgRoll >= 7f)
+                            score += 160f;
+                        else if (cost == 0 && hasCheaperCard && ally.allyCardDetail != null
+                            && ally.allyCardDetail.GetHand().Exists(hc => hc != null && hc != card && hc.GetCost() >= 1 && hc.GetCost() <= simLight && CountActiveDice(hc.GetBehaviourList()) >= 3))
+                            score -= 180f; // Avoid weak 0-cost cards during I am thy Saviour Mass Individual
+                    }
+                    bool hokmaSlotAlreadyIntercepted = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                    if (effectiveIsClash && hokmaBlockmaTank)
+                    {
+                        int guardDieCount = 0;
+                        if (dice != null)
+                        {
+                            for (int di = 0; di < dice.Count; di++)
+                            {
+                                if (dice[di] != null && dice[di].Detail == BehaviourDetail.Guard)
+                                    guardDieCount++;
+                            }
+                        }
+                        if (guardDieCount > 0)
+                            score += 120f;
+                        if (tAlly != null && tAlly != ally && !hokmaSlotAlreadyIntercepted)
+                        {
+                            if (enemyCardId == 9909111)
+                                score += 380f; // Absorb Fear Thou Not (Awe-immune in PT Guard Stance)
+                            else if (enemyUnitId == 9090512 || enemyUnitId == 9090513 || enemyUnitId == 9090514 || enemyUnitId == 9090515)
+                            {
+                                score += 420f;
+                                if (tAlly.IsBreakLifeZero() || (tAlly.MaxHp > 0 && tAlly.hp < tAlly.MaxHp * 0.75f))
+                                    score += 120f;
+                            }
+                            if (guardDieCount >= 2)
+                                score += 140f;
+                        }
+                    }
                     bool isImmortalApostle = enemyUnitId == 9090512 || enemyUnitId == 9090514 || enemyUnitId == 9090515;
-                    if ((isImmortalApostle && (enemy.IsBreakLifeZero() || enemy.hp <= 1f) && !effectiveIsClash)
-                        || (enemyUnitId == 9090513 && enemy.hp <= 1f && !effectiveIsClash))
+                    bool isSuspended = isImmortalApostle
+                        && (HasCustomBuf<BattleUnitBuf_WhiteNight_SuspenpedAnimation>(enemy) || enemy.hp <= 2f);
+                    if (isSuspended && !effectiveIsClash)
+                        return HardVetoScore;
+                    if (enemyUnitId == 9090513 && enemy.hp <= 1f && !effectiveIsClash)
                     {
                         score -= 150f;
                     }
-                    else if (enemyUnitId == 9090512 && !enemy.IsBreakLifeZero())
+                    else if (enemyUnitId == 9090512 && !isSuspended && bossCtx.HokmaActiveGuardianCount > 0)
                     {
-                        int gBreak = enemy.breakDetail != null ? enemy.breakDetail.breakGauge : 999;
-                        if (hasIncomingMass)
+                        if (hasIncomingMass && saviourMassIncoming)
                             score += 90f; // Keep Mass Attack defense competitive against I am thy Saviour (#9909113).
+                        else if (enemy == bossCtx.HokmaLowestHpGuardian)
+                            score += (bossCtx.HokmaWhiteNightWeak ? 420f : 380f) + avgHpDmg * 6.5f + avgBpDmg * 2.5f
+                                + (cardXmlId == 608004 && hokmaAllyCharge >= 20 ? 220f : 0f);
                         else
-                        {
-                            int gIdx = enemies != null ? enemies.IndexOf(enemy) : -1;
-                            float qg = (gIdx >= 0 && queuedDmg != null && queuedDmg.TryGetValue(gIdx, out float qgv)) ? qgv : 0f;
-                            // queuedDmg tracks HP damage (reduced by Guard resistance), so shift fire after ~28 HP dmg queued.
-                            float gThreshold = Math.Min(28f, gBreak * 0.7f);
-                            bool gCovered = qg >= gThreshold;
-                            if (!gCovered)
-                            {
-                                if (!effectiveIsClash || effectiveWinRatio >= 0.35f)
-                                    score += 280f + avgBpDmg * 3.0f + (gBreak <= 40 ? 120f : 0f)
-                                        + (enemy == bossCtx.HokmaLowestBpGuardian ? 140f : 0f);
-                                else
-                                    score += 30f; // Avoid wasting losing clashes on Guardian Apostle.
-                            }
-                            else
-                            {
-                                score -= 110f; // Shift fire to the other Guardian Apostle so both stagger together.
-                            }
-                        }
+                            score += 140f;
                     }
                     else if (enemyUnitId == 9090521)
                     {
                         // PassiveAbility_9055121: 9909112 (Rise and Serve Me) is scripted Phase 4 transition — do not waste clashes on it.
                         if (effectiveIsClash && enemyCardId == 9909113 && effectiveWinRatio >= 0.45f)
-                            score += 220f;
-                        if (!bossCtx.HokmaGuardiansUnbroken || enemy.IsBreakLifeZero())
-                            score += 420f + avgHpDmg * 6f + avgBpDmg * 2f;
+                            score += 240f;
+                        if (bossCtx.HokmaActiveGuardianCount == 0 || enemy.IsBreakLifeZero() || enemy.hp <= 120f)
+                        {
+                            if (saviourMassIncoming)
+                                score += 180f + avgHpDmg * 4.0f; // Don't drown out Mass Individual dice evaluation
+                            else if (!hokmaBlockmaTank)
+                                score += 720f + avgHpDmg * 12.0f + avgBpDmg * 2.0f
+                                    + (cardXmlId == 608004 && hokmaAllyCharge >= 20 ? 220f : 0f);
+                            else
+                                score += 420f + avgHpDmg * 6.0f + avgBpDmg * 2.0f;
+                        }
+                        else if (bossCtx.HokmaWhiteNightWeak && !effectiveIsClash
+                            && bossCtx.HokmaLowestHpGuardian != null && bossCtx.HokmaActiveGuardianCount == 1
+                            && bossCtx.HokmaLowestHpGuardian.hp <= 15f)
+                        {
+                            score += 160f + avgHpDmg * 4.0f; // Chip only if the final Guardian is already doomed
+                        }
+                        else if (!effectiveIsClash)
+                            score -= hokmaBlockmaTank ? 220f : 160f; // Guardians active (Protection 5/10): focus BOTH Guardians down to <= 2 HP first.
                     }
                     else if ((enemyUnitId == 9090513 || enemyUnitId == 9090514 || enemyUnitId == 9090515)
-                        && !enemy.IsBreakLifeZero() && !alreadyDoomed && !bossCtx.HokmaGuardiansUnbroken)
+                        && !isSuspended && !alreadyDoomed && bossCtx.HokmaActiveGuardianCount == 0)
                     {
                         score += 50f;
                     }
@@ -4031,6 +4879,9 @@ namespace RuinaCompanionBridge
                             if (realJackAlive) break;
                         }
                     }
+
+                    if (bossCtx.ActiveStageId == 207005 && realJackAlive && isMass)
+                        return HardVetoScore; // Prevent Mass Attacks from wiping all 4 Jacks and triggering Phase.Rage #9907416 spam
 
                     bool isOzmaJack = enemyUnitId == 9070542 || enemyUnitId == 9070402;
                     if (isOzmaJack)
@@ -4088,7 +4939,9 @@ namespace RuinaCompanionBridge
                             bool targetLowBp = threat.TargetAlly.breakDetail != null && threat.TargetAlly.breakDetail.breakGauge <= 25;
                             score += 100f + 190f * effectiveWinRatio + (targetLowBp ? 50f : 0f);
                         }
-                        if (!alreadyDoomed)
+                        if (bossCtx.ActiveStageId == 207005 && !realJackAlive && !alreadyDoomed)
+                            score += 220f + avgBpDmg * 5.0f + avgHpDmg * 4.0f; // Ozma is Weak to BP in Struggle/Rage
+                        else if (!alreadyDoomed)
                             score += 50f;
                     }
                 }
@@ -4236,10 +5089,109 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsPhilipEnsembleFight && !alreadyDoomed)
                 {
+                    int philipAliveChildren = 0;
+                    bool philipPhase3Any = false;
+                    if (isMass && enemies != null)
+                    {
+                        for (int pi = 0; pi < enemies.Count; pi++)
+                        {
+                            var pe = enemies[pi];
+                            if (pe == null || pe.IsKnockout()) continue;
+                            int pid = (pe.UnitData?.unitData?.EnemyUnitId != null) ? pe.UnitData.unitData.EnemyUnitId.id : 0;
+                            if (pid == 1301021) philipAliveChildren++;
+                            else if (pid == 1301011 && pe.passiveDetail?.PassiveList?.Exists(p => p is PassiveAbility_1301014) == true)
+                                philipPhase3Any = true;
+                        }
+                        if (philipAliveChildren >= 2)
+                            score += 180f; // Wipe/chunk Unspeaking Children all at once.
+                        if (philipPhase3Any)
+                            score += 240f; // Nuke unclamped Phase 3 Philip immediately.
+                    }
+
                     if (enemyUnitId == 1301021)
-                        score += 45f; // Clear Crying Children adds.
-                    else if (enemyUnitId == 1301011 && (enemy.IsBreakLifeZero() || enemy.hp <= 150f))
-                        score += 90f + avgHpDmg * 2.5f;
+                    {
+                        score += 155f + avgHpDmg * 2.5f;
+                        if (estRemainingHp > 0f && estRemainingHp <= 28f)
+                            score += 75f; // Cleanly finish wounded children to trigger _childDead (-Power on Philip).
+                    }
+                    else if (enemyUnitId == 1301011)
+                    {
+                        bool philipPhase1 = enemy.passiveDetail?.PassiveList?.Exists(p => p is PassiveAbility_1301012) == true;
+                        bool philipPhase2 = enemy.passiveDetail?.PassiveList?.Exists(p => p is PassiveAbility_1301013) == true;
+                        bool philipPhase3 = enemy.passiveDetail?.PassiveList?.Exists(p => p is PassiveAbility_1301014) == true;
+                        bool philipOverheat = HasCustomBuf<BattleUnitBuf_Philip_OverHeat>(enemy);
+                        bool philipVuln = GetStack(enemy, KeywordBuf.Vulnerable) > 0;
+                        bool losingPhilipClash = effectiveIsClash && !isMass && effectiveWinRatio < 0.35f;
+
+                        if (losingPhilipClash)
+                        {
+                            // NEVER pull a win=0.00 Strength:3 Searing Resolution / Conflicting Emotions onto a healthy/Burn-immune ally!
+                            score -= (threat != null && threat.TargetAlly != null && threat.TargetAlly != ally) ? 240f : 140f;
+                        }
+
+                        // Bodyguard low-HP / staggered allies (Philip's ChangeAttackTarget always focus-fires them).
+                        if (effectiveIsClash && effectiveWinRatio >= 0.45f
+                            && threat != null && threat.TargetAlly != null && threat.TargetAlly != ally
+                            && (threat.TargetAlly.IsBreakLifeZero() || threat.TargetAlly.hp < 45f)
+                            && ally.hp >= 55f && !ally.IsBreakLifeZero())
+                        {
+                            score += 120f + effectiveWinRatio * 55f;
+                        }
+
+                        if (!losingPhilipClash)
+                        {
+                            if (cardXmlId == 610001 && GetStack(enemy, KeywordBuf.Strength) >= 2)
+                                score += 220f; // Xiao Pú Láo Nullifies Philip's Strength:3 + Emotion +2!
+                            else if ((cardXmlId == 610021 || cardXmlId == 610022) && philipPhase3)
+                                score += 180f; // Xiao Yá Zì / Tāo Tiè burst in unclamped Phase 3!
+                        }
+
+                        if (effectiveIsClash && (enemyCardId == 703118 || enemyCardId == 703119) && cost == 0 && effectiveWinRatio <= 0.10f)
+                            score -= 90f; // Avoid suiciding 0-cost cards into Wound of Sorrow / Rekindled Strike.
+                        else if (effectiveIsClash && (enemyCardId == 703110 || enemyCardId == 703112 || enemyCardId == 703114 || enemyCardId == 703115 || enemyCardId == 703116 || enemyCardId == 703117 || enemyCardId == 703118 || enemyCardId == 703119) && effectiveWinRatio >= 0.45f)
+                            score += 175f + effectiveWinRatio * 85f;
+
+                        if (philipPhase3)
+                        {
+                            if (!losingPhilipClash)
+                            {
+                                // Phase 3 has NO HP clamp (165 HP): all-out HP burst on FREE/winning plays.
+                                score += 250f + avgHpDmg * 8f;
+                                if (enemy.IsBreakLifeZero() || philipOverheat || philipVuln)
+                                    score += 100f + avgHpDmg * 4f;
+                            }
+                        }
+                        else if (philipPhase1 || philipPhase2)
+                        {
+                            bool atHpClamp = (philipPhase1 && enemy.MaxHp > 0 && enemy.hp <= enemy.MaxHp * 0.62f)
+                                || (philipPhase2 && enemy.MaxHp > 0 && enemy.hp <= enemy.MaxHp * 0.32f);
+                            if (enemy.IsBreakLifeZero() && atHpClamp)
+                            {
+                                if (cost >= 3 || isEgo)
+                                    score -= 140f; // Phase transitions at round end regardless; save EGO/high-cost cards.
+                            }
+                            else if (!losingPhilipClash && (enemy.IsBreakLifeZero() || philipOverheat || philipVuln))
+                            {
+                                score += 220f + avgHpDmg * 6f + avgBpDmg * 6f; // Burst both HP and BP during OverHeat/Stagger!
+                            }
+                            else if (!losingPhilipClash)
+                            {
+                                if (HasBleedOrBurnSignal(card))
+                                    score += 85f;
+                                if (atHpClamp)
+                                    score += 90f + avgBpDmg * 6f;
+                            }
+                        }
+                        else if (!losingPhilipClash && (enemy.IsBreakLifeZero() || philipOverheat || philipVuln))
+                            score += 210f + avgHpDmg * 6f + avgBpDmg * 4f;
+                        else if (!losingPhilipClash)
+                        {
+                            if (HasBleedOrBurnSignal(card))
+                                score += 75f;
+                            if (enemy.MaxHp > 0 && enemy.hp <= enemy.MaxHp * 0.65f)
+                                score += avgBpDmg * 5f;
+                        }
+                    }
                 }
 
                 if (bossCtx.IsTanyaEnsembleFight && (enemyCardId == 703601 || enemyCardId == 703602 || enemyCardId == 703603) && effectiveIsClash)
@@ -4258,6 +5210,7 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsScarecrowFight)
                 {
+                    bool scarecrowSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
                     if (cardXmlId == 901902 || cardXmlId == 9907125)
                     {
                         bool isHarvestBig = enemyCardId == 9907115 || enemyCardId == 901901;
@@ -4265,14 +5218,20 @@ namespace RuinaCompanionBridge
                         if (!effectiveIsClash || (!isHarvestBig && !isWisdomClash))
                             return HardVetoScore;
                         // Save Wisdom for Harvest (9907115/901901); never let 5 allies burn Wisdom on one slot in R1.
-                        bool slotAlreadyIntercepted = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
-                        if (slotAlreadyIntercepted)
+                        if (scarecrowSlotTaken)
                             return HardVetoScore;
+                        if (bossCtx.ActiveStageId == 207005 && enemyUnitId == 9070512 && enemyCardId == 9907124)
+                            return 520f; // Cancel Harvest Wisdom before Scarecrow gains Strength:7 and draws 1 card
                         if (isHarvestBig)
                             return 360f;
                         if (allyWisdomCount < 2)
                             return HardVetoScore;
                         return 220f;
+                    }
+                    if (bossCtx.ActiveStageId == 207005 && enemyUnitId == 9070512 && enemyCardId == 9907124
+                        && effectiveIsClash && !scarecrowSlotTaken && effectiveWinRatio >= 0.55f)
+                    {
+                        score += 260f; // Never let Harvest Wisdom hit Myongest Chesed unopposed
                     }
                     if (enemyUnitId == 9070511 && !alreadyDoomed)
                         score += 140f + avgHpDmg * 3f; // Focus-fire Harvest directly instead of grinding Scarecrow adds.
@@ -4406,21 +5365,94 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsGretaFight)
                 {
-                    if (enemyUnitId == 1303021 && !enemy.IsBreakLifeZero())
+                    if (enemyUnitId == 1303021)
                     {
-                        score += 220f + avgBpDmg * 9f; // Fresh Meat sacks take 0 HP dmg from players and MUST stagger (BP=40) to save librarian.
+                        bool trappedLibrarian = HasCustomBuf<BattleUnitBuf_Greta_Meat_Librarian>(enemy);
+                        bool markedMeat = HasCustomBuf<BattleUnitBuf_Greta_Meat>(enemy);
+                        int meatBreak = enemy.breakDetail != null ? enemy.breakDetail.breakGauge : 40;
+                        float meatCap = trappedLibrarian ? (meatBreak + 14f) : (meatBreak + 6f);
+                        bool meatAlreadyCovered = priorQueued >= meatCap;
+                        float meatSpdBonus = (mySpeed >= 5 ? 140f : 0f) - (GetStack(ally, KeywordBuf.Paralysis) >= 2 ? 90f : 0f);
+                        if (cardXmlId == 608004)
+                            return HardVetoScore; // Never waste Nikolai's Disposal on Fresh Meat!
+                        if (isEgo && cost >= 3)
+                            return HardVetoScore; // Never waste Sanguine Desire / Today's Expression / 3+ cost E.G.O. on Fresh Meat.
+                        if ((trappedLibrarian || markedMeat) && !enemy.IsBreakLifeZero())
+                        {
+                            if (meatAlreadyCovered)
+                                score -= 350f; // Already enough BP queued to break Meat; send remaining dice straight into Greta unopposed!
+                            else if (trappedLibrarian)
+                                score += 500f + avgBpDmg * 26f + meatSpdBonus; // Stagger-only rescue for captured librarian.
+                            else
+                                score += 360f + avgBpDmg * 20f + meatSpdBonus; // Break marked Meat fast to deny Greta +8 HP/hit & attacks.
+                        }
+                        else if (!trappedLibrarian && !markedMeat)
+                            score -= 180f; // Never dump attacks into idle Fresh Meat in R1/R2 (triggers 703319 early).
                     }
                     else if (enemyUnitId == 1303011 && !alreadyDoomed)
                     {
-                        if (effectiveIsClash && (enemyCardId == 703319 || enemyCardId == 703310) && effectiveWinRatio >= 0.45f)
-                            score += 220f;
+                        int gretaRes = GetStack(enemy, KeywordBuf.Resistance);
+                        int gretaBleed = GetStack(enemy, KeywordBuf.Bleeding);
+                        if (cardXmlId == 608004)
+                            score += (enemy.hp <= enemy.MaxHp * 0.50f) ? 280f : -120f; // Hold Disposal until Greta <= 50% HP, then execute!
+                        bool isSanguine = isEgo && (card.GetName() ?? "").IndexOf("Sanguine", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (isSanguine)
+                        {
+                            if (enemyCardId == 703319 || gretaRes >= 4 || ally.hp < 35f || (effectiveIsClash && effectiveWinRatio < 0.45f))
+                                score -= 260f; // Never suicide Sanguine Desire at low HP, into losing clashes, Into the Sack, or Resistance >= 4.
+                            else if (gretaRes <= 2 || gretaBleed >= 4)
+                                score += 420f;
+                            else
+                                score += 240f;
+                        }
+                        if (enemyCardId == 703319)
+                        {
+                            // OnUseCard unconditionally calls DestroyBreakPoint() regardless of clash win.
+                            if (isEgo || cost >= 3)
+                                score -= 350f;
+                            else if (ally.hp < 45f)
+                                score -= 220f;
+                            else if (effectiveIsClash && cost <= 1)
+                            {
+                                var catchTarget = threat?.CardData?.target;
+                                int allyBookId = ally.Book?.GetBookClassInfoId()?.id ?? 0;
+                                int tgtBookId = catchTarget?.Book?.GetBookClassInfoId()?.id ?? 0;
+                                bool tgtValuableOrLow = catchTarget != null && (catchTarget.hp < 45f || tgtBookId == 250035);
+                                if (tgtValuableOrLow && ally.hp >= 50f && allyBookId != 250035)
+                                    score += 180f; // Healthy non-carry absorbs the sack cheaply.
+                                else
+                                    score -= 50f;
+                            }
+                            else
+                            {
+                                score -= 50f;
+                            }
+                        }
+                        else if (effectiveIsClash && (enemyCardId == 703318 || enemyCardId == 703310) && effectiveWinRatio >= 0.45f)
+                            score += 260f + effectiveWinRatio * 80f; // Stop Trample (chains) and Meal (+20 HP/hit).
+                        else if (effectiveIsClash && HasCustomBuf<BattleUnitBuf_purpleDefense>(ally) && effectiveWinRatio >= 0.45f
+                            && enemyCardId != 703319)
+                        {
+                            var gTgt = threat?.CardData?.target;
+                            bool protectingAlly = gTgt != null && gTgt != ally;
+                            if (protectingAlly)
+                                score += (gTgt.hp < 65f ? 320f : 230f) + effectiveWinRatio * 60f; // PT Guard tanks ALL damage/status off u1..u4!
+                            else
+                                score += 130f + effectiveWinRatio * 45f;
+                        }
+                        else if (effectiveIsClash && enemyCardId == 703312 && gretaRes > 0 && effectiveWinRatio >= 0.50f)
+                            score += 230f + effectiveWinRatio * 65f; // Winning clashes vs strongGuard strips Resistance stacks.
+                        else if (effectiveIsClash && enemyCardId == 703313 && effectiveWinRatio >= 0.45f)
+                            score += 165f + effectiveWinRatio * 55f; // Block Break an Egg (Binding 3 + Paralysis 3).
                         else
                         {
-                            score += avgBpDmg * 3f; // Staggering Greta deals 100 HP damage (PassiveAbility_1303011).
+                            score += avgBpDmg * 3f; // Staggering Greta deals 100 HP true damage (PassiveAbility_1303011).
                             if (enemy.breakDetail != null && enemy.breakDetail.breakGauge <= 120)
                                 score += 95f + avgBpDmg * 4f;
-                            if (GetStack(enemy, KeywordBuf.Resistance) > 0 && (HasBleedOrBurnSignal(card) || CountAttackDice(dice) >= 2))
-                                score += 45f; // Strip Resistance quickly so Bleed amplifies damage.
+                            if (gretaRes > 0 && (HasBleedOrBurnSignal(card) || CountAttackDice(dice) >= 2))
+                                score += 45f;
+                            else if (gretaRes <= 0)
+                                score += 80f + avgBpDmg * 4f + (HasBleedOrBurnSignal(card) ? 55f : 0f);
                         }
                     }
                 }
@@ -4429,16 +5461,25 @@ namespace RuinaCompanionBridge
                 {
                     if (enemyUnitId == 1304011)
                     {
-                        if (enemy.IsBreakLifeZero())
-                            score += 260f + avgHpDmg * 4f;
+                        if (enemy.IsBreakLifeZero() || enemy.hp <= 150f)
+                            score += 280f + avgHpDmg * 5f; // Focus-finish Bremen directly (ends the fight).
                         else if (enemy.breakDetail != null && enemy.breakDetail.breakGauge <= 25 && (!effectiveIsClash || effectiveWinRatio >= 0.40f))
                             score += 240f + avgBpDmg * 5f; // Pop head stagger immediately (PassiveAbility_1304012).
                         else
                         {
-                            score += 35f + avgBpDmg * 2f;
-                            if (effectiveIsClash && (enemyCardId == 703414 || enemyCardId == 703411 || enemyCardId == 703413) && effectiveWinRatio >= 0.45f)
+                            score += 35f + avgBpDmg * 2.5f;
+                            if (effectiveIsClash && (enemyCardId == 703413 || enemyCardId == 703414 || enemyCardId == 703415 || enemyCardId == 703424 || enemyCardId == 703425 || enemyCardId == 703426) && effectiveWinRatio >= 0.45f)
+                                score += 150f + effectiveWinRatio * 60f;
+                            else if (effectiveIsClash && enemyCardId == 703411 && effectiveWinRatio >= 0.45f)
                                 score += 95f;
                         }
+                    }
+                    else if (enemyUnitId == 1305031)
+                    {
+                        if (effectiveIsClash && (enemyCardId == 703522 || enemyCardId == 703525 || enemyCardId == 703524) && effectiveWinRatio >= 0.45f)
+                            score += 170f + effectiveWinRatio * 60f; // Clash Ms. Mermaid's Aria/Mass/Pitch
+                        if (enemy.IsBreakLifeZero() || enemy.hp <= 170f)
+                            score += 180f + avgHpDmg * 3.5f; // Finish staggered/low Ms. Mermaid to end buff & Paralysis spam!
                     }
                     else if (enemy.hp <= 115f)
                     {
@@ -4478,9 +5519,22 @@ namespace RuinaCompanionBridge
                 if (bossCtx.IsElenaFight)
                 {
                     if (enemyUnitId == 1308021 && !alreadyDoomed)
-                        score += 175f + avgBpDmg * 2.5f + ((enemy.breakDetail != null && enemy.breakDetail.breakGauge <= 120) ? 90f : 0f); // Vermilion Cross focus drops Circulation (703803)
-                    if (effectiveIsClash && (enemyCardId == 703803 || enemyCardId == 703804 || enemyCardId == 703805))
-                        score += effectiveWinRatio >= 0.35f ? 140f : 40f; // Redirect/clash Circulation, Inject & Bloodspreading
+                    {
+                        score += 220f + avgHpDmg * 4f + avgBpDmg * 4f
+                            + ((enemy.breakDetail != null && enemy.breakDetail.breakGauge <= 120) ? 90f : 0f)
+                            + ((cardXmlId == 607202 || cardXmlId == 607205) ? 120f : 0f); // Focus Vermilion Cross first with Fairy/Chain.
+                        if (effectiveIsClash && enemyCardId == 703814)
+                            score += cardXmlId == 607204 ? 480f : (effectiveWinRatio >= 0.50f ? 300f : 40f); // Stop Rampageous Strike chain.
+                        else if (effectiveIsClash && enemyCardId == 703815 && enemy.hp > 120f && effectiveWinRatio >= 0.50f)
+                            score += 180f; // Break Obstruct so Elena stays targetable.
+                    }
+                    else if (enemyUnitId == 1308011)
+                    {
+                        if (effectiveIsClash && enemyCardId == 703803 && cardXmlId == 607204)
+                            score -= 180f; // Circulation triggers OnStartBattle regardless; save Pillar for Rampageous Strike.
+                        else if (effectiveIsClash && (enemyCardId == 703802 || enemyCardId == 703804 || enemyCardId == 703805) && effectiveWinRatio >= 0.45f)
+                            score += 180f + effectiveWinRatio * 70f;
+                    }
                 }
 
                 if (bossCtx.IsKeterRealization)
@@ -4685,7 +5739,7 @@ namespace RuinaCompanionBridge
             var cardScript = card.XmlData != null ? card.XmlData.Script : null;
             if (!string.IsNullOrEmpty(cardScript) && cardScript.Equals("gyeongmiRemake", StringComparison.OrdinalIgnoreCase))
                 score -= 14f;
-            if (IsSelfImmobilizeCard(card) && !ally.IsImmune(KeywordBuf.Stun))
+            if (IsSelfImmobilizeCard(card) && !ally.IsImmune(KeywordBuf.Stun) && !HasCustomBuf<BattleUnitBuf_purpleDefense>(ally))
             {
                 bool endsFight = enemies != null && enemies.Count <= 1
                     && !invHp && !alreadyDoomed && avgHpDmg >= estRemainingHp && estRemainingHp > 0f;
@@ -4700,6 +5754,8 @@ namespace RuinaCompanionBridge
                 score += 3f;
 
             expectedHpDmg = invHp ? 0f : avgHpDmg;
+            if (bossCtx != null && bossCtx.IsGretaFight && enemyUnitId == 1303021)
+                expectedHpDmg = Math.Max(expectedHpDmg, avgBpDmg);
             return score;
         }
 
@@ -5354,6 +6410,17 @@ namespace RuinaCompanionBridge
                 + GetCustomBufStack<BattleUnitBuf_Lumberjack_WarmHeart_Final>(unit);
             if (warmHeart > 0)
                 mod += warmHeart * 0.5f;
+            if (opponent != null && UnitHasPassive<PassiveAbility_705211>(unit))
+            {
+                mod += GetCustomBufStack<BattleUnitBuf_Lumberjack_Heart_Fragment>(opponent);
+                if (opponent.cardSlotDetail != null)
+                {
+                    int rawLight = Math.Max(0, opponent.cardSlotDetail.PlayPoint - opponent.cardSlotDetail.ReservedPlayPoint);
+                    int handCnt = opponent.allyCardDetail?.GetHand()?.Count ?? 0;
+                    int estSpent = handCnt <= 1 ? 2 : 4;
+                    mod += Math.Max(0, rawLight - estSpent);
+                }
+            }
             if (unit.IsHalfPower() && mod > 0f)
                 mod *= 0.5f;
             return mod;
