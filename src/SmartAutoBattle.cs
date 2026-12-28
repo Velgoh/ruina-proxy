@@ -542,8 +542,14 @@ namespace RuinaCompanionBridge
                     && ((activeStageId != 208004 && activeStageId != 70008 && activeStageId != 60003 && activeStageId != 60004) || HasScript(selScripts, "bigbird1", "bossbird1", "longbird1", "longbird2", "longbird3"));
                 bool preferBinahPtCarry = (activeStageId == 208004 || activeStageId == 70008) && StageController.Instance?.CurrentFloor == SephirahType.Binah
                     && HasScript(selScripts, "bigbird2", "smallbird2", "bossbird3", "smallbird1", "bigbird3");
-                bool preferHokma = (activeStageId == 209004 || activeStageId == 60004) && StageController.Instance?.CurrentFloor == SephirahType.Hokma
+                bool preferHokma = (activeStageId == 209004 || activeStageId == 60004 || activeStageId == 70009) && StageController.Instance?.CurrentFloor == SephirahType.Hokma
                     && HasScript(selScripts, "bloodytree1", "bloodytree2", "bloodytree3", "whitenight1", "whitenight3", "plaguedoctor1", "onebadmanygood1", "silence2");
+                bool preferKeter210006LearnPt = activeStageId == 210006 && StageController.Instance?.CurrentFloor == SephirahType.Keter
+                    && HasScript(selScripts, "pinocchio1");
+                bool preferKeter210006Angela = activeStageId == 210006 && StageController.Instance?.CurrentFloor == SephirahType.Keter
+                    && HasScript(selScripts, "bloodbath", "bloodbath2", "heart", "snowqueen1");
+                bool preferKeter210006Carry = activeStageId == 210006 && StageController.Instance?.CurrentFloor == SephirahType.Keter
+                    && HasScript(selScripts, "bloodbath3", "snowqueen2", "snowqueen3");
                 bool preferKeterAngelaSustain = activeStageId == 210009 && StageController.Instance?.CurrentFloor == SephirahType.Keter
                     && HasScript(selScripts, "bloodbath", "bloodbath2", "heart", "snowqueen1");
                 bool preferKeterCarry = activeStageId == 210009 && StageController.Instance?.CurrentFloor == SephirahType.Keter
@@ -571,6 +577,12 @@ namespace RuinaCompanionBridge
                         if (preferBinahPtCarry && UnitHasPassive<PassiveAbility_250127>(a))
                             score += 700f;
                         if (preferHokma && a.UnitData?.unitData != null && a.UnitData.unitData.isSephirah && a.UnitData.unitData.OwnerSephirah == SephirahType.Hokma)
+                            score += 600f;
+                        if (preferKeter210006LearnPt && UnitHasPassive<PassiveAbility_250127>(a))
+                            score += 900f; // Route Pinocchio Learn (pinocchio1) onto PT Guard Stance for Myongest Pulsation stagger!
+                        if (preferKeter210006Angela && a.UnitData?.unitData != null && a.UnitData.unitData.isSephirah)
+                            score += 550f;
+                        if (preferKeter210006Carry && UnitHasPassive<PassiveAbility_250127>(a))
                             score += 600f;
                         if (preferKeterAngelaSustain && a.UnitData?.unitData != null && a.UnitData.unitData.isSephirah)
                             score += 700f; // Keep Angela alive on 210009!
@@ -668,6 +680,8 @@ namespace RuinaCompanionBridge
                 {
                     _lastLevelUpActionAt = Time.unscaledTime;
                     lvlUi.OnSelectEgoCard(bestSlot);
+                    if (activeStageId == 70009 || activeStageId == 210006)
+                        _abnoPickedThisPopup = false;
                     string egoName = bestSlot.CardModel?.GetName() ?? ("EGO#" + (bestSlot.EgoXmlData?.id ?? 0));
                     AutoBattleLog.Write("LevelUpUI picked E.G.O card: " + egoName + " (score=" + bestEgoScore.ToString("F1") + ")");
                     SafeLog("[XRAY-EGO] picked=" + egoName + "(s=" + bestEgoScore.ToString("F1") + ") | offers=[" + string.Join(", ", egoOffers) + "]");
@@ -680,9 +694,9 @@ namespace RuinaCompanionBridge
             {
                 if (_abnoPickedThisPopup)
                 {
-                    if (activeStageId == 60004 && !lvlUi.selectedCard && Time.unscaledTime - _lastLevelUpActionAt >= 4.0f)
+                    if ((activeStageId == 60004 || activeStageId == 70009 || activeStageId == 210006) && !lvlUi.selectedCard && Time.unscaledTime - _lastLevelUpActionAt >= 4.0f)
                     {
-                        AutoBattleLog.Write("[LEVELUP-RECOVER] Resetting stalled _abnoPickedThisPopup on 60004");
+                        AutoBattleLog.Write("[LEVELUP-RECOVER] Resetting stalled _abnoPickedThisPopup on " + activeStageId);
                         _abnoPickedThisPopup = false;
                     }
                     else
@@ -834,18 +848,43 @@ namespace RuinaCompanionBridge
                         else if (HasScript(cand.Card.Script, "bossbird3")) score += 85;
                         else if (HasScript(cand.Card.Script, "smallbird2")) score += 75;
                     }
-                    else if (activeStageId == 210006)
+                    else if (activeStageId == 70009)
                     {
-                        // Keter Realization Heart of Aspiration: rush Pinocchio_Learn so Learn shatters Aspiration's 600 BP!
-                        if (string.Equals(cand.Card.Name, "Pinocchio_Learn", StringComparison.OrdinalIgnoreCase)
-                            || HasScript(cand.Card.Script, "pinocchio3"))
+                        // Hokma Ensemble (Pluto): mirror proven Hokma Abno priorities (avoid whitenight2 & bloodytree4).
+                        if (HasScript(cand.Card.Script, "whitenight2")) score -= 200;
+                        else if (HasScript(cand.Card.Script, "bloodytree4")) score -= 180;
+                        else if (HasScript(cand.Card.Script, "bloodytree3"))
                         {
                             risk = 0;
-                            score += 420;
+                            score += 260;
+                        }
+                        else if (HasScript(cand.Card.Script, "whitenight3")) score += 210;
+                        else if (HasScript(cand.Card.Script, "bloodytree1")) score += 195;
+                        else if (HasScript(cand.Card.Script, "onebadmanygood1")) score += 180;
+                        else if (HasScript(cand.Card.Script, "bloodytree2")) score += 165;
+                        else if (HasScript(cand.Card.Script, "plaguedoctor1")) score += 150;
+                        else if (HasScript(cand.Card.Script, "silence2")) score += 145;
+                        else if (HasScript(cand.Card.Script, "whitenight1")) score += 95;
+                    }
+                    else if (activeStageId == 210006)
+                    {
+                        // Keter Realization Heart of Aspiration: pinocchio1 grants Learn (1100001/1100002) which shatters Aspiration's 600 BP!
+                        if (HasScript(cand.Card.Script, "pinocchio1")
+                            || string.Equals(cand.Card.Name, "Pinocchio_Learn", StringComparison.OrdinalIgnoreCase))
+                        {
+                            risk = 0;
+                            score += 480;
                         }
                         else if (HasScript(cand.Card.Script, "heart_rush")) score -= 400;
                         else if (HasScript(cand.Card.Script, "pinocchio2")) score -= 200;
-                        else if (HasScript(cand.Card.Script, "bloodbath")) score += 190;
+                        else if (HasScript(cand.Card.Script, "heart")) score += 210;
+                        else if (HasScript(cand.Card.Script, "bloodbath")) score += 195;
+                        else if (HasScript(cand.Card.Script, "bloodbath2")) score += 165;
+                        else if (HasScript(cand.Card.Script, "bloodbath3")) score += 155;
+                        else if (HasScript(cand.Card.Script, "snowqueen1")) score += 150;
+                        else if (HasScript(cand.Card.Script, "snowqueen2")) score += 140;
+                        else if (HasScript(cand.Card.Script, "snowqueen3")) score += 130;
+                        else if (HasScript(cand.Card.Script, "pinocchio3")) score += 40;
                     }
                     else if (activeStageId == 210009)
                     {
@@ -5622,6 +5661,7 @@ namespace RuinaCompanionBridge
                 // Pluto (Hokma Ensemble): all 5 Unfair Contracts verified from decomp
                 if (bossCtx.IsPlutoFight)
                 {
+                    bool isPluto70009 = !bossCtx.IsDistortedEnsembleFight;
                     var allyBufs = ally.bufListDetail?.GetActivatedBufList();
                     if (allyBufs != null)
                     {
@@ -5629,28 +5669,128 @@ namespace RuinaCompanionBridge
                         {
                             var b = allyBufs[bi];
                             if (b is BattleUnitBuf_Pluto_Contracted_1 && cost == b.stack)
-                                score -= 500f; // Liberty: playing forbidden cost deals 25% MaxHp
-                            else if (b is BattleUnitBuf_Pluto_Contracted_2 && cost == b.stack)
-                                score += 38f;  // Amplification: +3 Power on matching cost
+                            {
+                                if (isPluto70009) return HardVetoScore; // Liberty: forbidden cost deals 25% MaxHp
+                                score -= 500f;
+                            }
+                            else if (b is BattleUnitBuf_Pluto_Contracted_2)
+                            {
+                                if (isPluto70009)
+                                    score += (cost == b.stack) ? 85f : -45f; // Amplification: +3 vs -3 Power
+                                else if (cost == b.stack)
+                                    score += 38f;
+                            }
                             else if (b is BattleUnitBuf_Pluto_Contracted_3)
-                                score += effectiveIsClash ? 30f : (!isMass ? -85f : 0f); // Swiftness: penalize one-sided
+                            {
+                                if (isPluto70009)
+                                    score += effectiveIsClash ? 55f : (!isMass ? -180f : 0f); // Swiftness: prevent Weak/Disarm stacks
+                                else
+                                    score += effectiveIsClash ? 30f : (!isMass ? -85f : 0f);
+                            }
                             else if (b is BattleUnitBuf_Pluto_Contracted_4 && (spec == null || spec.Ranged != CardRange.Instance) && CountAttackDice(dice) > 1)
-                                score -= 500f; // Might: >1 Attack die causes instant round-end Stagger
+                            {
+                                if (isPluto70009) return HardVetoScore; // Might: >1 Attack die causes instant round-end Stagger
+                                score -= 500f;
+                            }
                             else if (b is BattleUnitBuf_Pluto_Contracted_5)
                             {
                                 int remLight = Math.Max(0, simLight - cost);
-                                score += remLight == 0 ? 55f : -18f * remLight; // Light: 10% MaxHp * remaining Light
+                                if (isPluto70009)
+                                    score += remLight == 0 ? 110f : -28f * remLight; // Light: 10% MaxHp * remaining Light
+                                else
+                                    score += remLight == 0 ? 55f : -18f * remLight;
                             }
                         }
                     }
-                    if (enemyUnitId == 1309011 && !HasCustomBuf<BattleUnitBuf_Pluto_Barrier>(enemy) && enemy.hp <= 200f && !alreadyDoomed)
-                        score += 320f + avgHpDmg * 7f; // Focus-kill unshielded Pluto instead of fighting respawning Shades
-                    else if (enemyUnitId == 1309011 && enemy.hp <= 110f && !alreadyDoomed)
-                        score += 280f + avgHpDmg * 6f;
-                    else if (enemyUnitId == 1309021 && !alreadyDoomed)
-                        score += 48f; // Shadow clones / barrier links before Pluto
-                    else if (HasCustomBuf<BattleUnitBuf_Pluto_Barrier>(enemy) && !alreadyDoomed)
-                        score += 32f;
+                    if (isPluto70009)
+                    {
+                        if (cardXmlId >= 703906 && cardXmlId <= 703910)
+                            score -= (effectiveIsClash && effectiveWinRatio < 0.45f) ? 180f : 120f; // Prefer real cards over weak 1-die Counterparts
+                        if (enemyUnitId == 1309011 || enemyUnitId == 1309021)
+                        {
+                            BattleUnitModel plutoUnit = null;
+                            BattleUnitModel bestShade = null;
+                            float bestShadeRem = float.MaxValue;
+                            if (enemies != null)
+                            {
+                                for (int pi = 0; pi < enemies.Count; pi++)
+                                {
+                                    var pe = enemies[pi];
+                                    if (pe == null || pe.IsKnockout()) continue;
+                                    int peid = pe.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                                    if (peid == 1309011)
+                                    {
+                                        plutoUnit = pe;
+                                    }
+                                    else if (peid == 1309021)
+                                    {
+                                        float pq = (queuedDmg != null && queuedDmg.TryGetValue(pi, out float pqv)) ? pqv : 0f;
+                                        float prem = pe.hp - pq;
+                                        if (prem > 0f)
+                                        {
+                                            float effRem = pe.IsBreakLifeZero() ? (prem - 1000f) : prem;
+                                            if (effRem < bestShadeRem)
+                                            {
+                                                bestShadeRem = effRem;
+                                                bestShade = pe;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            bool plutoPhase1 = plutoUnit != null
+                                && (UnitHasPassive<PassiveAbility_1309013>(plutoUnit) || UnitHasPassive<PassiveAbility_1309012>(plutoUnit));
+                            if (plutoPhase1)
+                            {
+                                if (enemyUnitId == 1309011)
+                                {
+                                    if (!effectiveIsClash)
+                                        score -= 320f; // Never waste unopposed attacks on invulnerable Phase-1 Pluto
+                                    else if (enemyCardId >= 703911 && enemyCardId <= 703914)
+                                    {
+                                        var pTgt = threat?.CardData?.target;
+                                        bool protectsLow = pTgt != null && pTgt.hp <= 45f && effectiveWinRatio >= 0.45f;
+                                        score += protectsLow ? (140f + effectiveWinRatio * 45f) : (effectiveWinRatio >= 0.45f ? (65f + effectiveWinRatio * 45f) : -40f);
+                                    }
+                                }
+                                else if (enemyUnitId == 1309021 && !alreadyDoomed)
+                                {
+                                    bool isBestShade = enemy == bestShade;
+                                    score += (isBestShade ? 260f : 130f) + avgHpDmg * 4.5f + avgBpDmg * 3.0f;
+                                    if (enemy.IsBreakLifeZero())
+                                        score += 140f;
+                                    if (effectiveIsClash && (enemyCardId == 703922 || enemyCardId == 703921 || enemyCardId == 703925 || enemyCardId == 703926) && effectiveWinRatio >= 0.45f)
+                                        score += 110f + effectiveWinRatio * 60f;
+                                }
+                            }
+                            else
+                            {
+                                if (cardXmlId == 1)
+                                    score -= 180f; // Avoid wasting slots on weak Evade#1 in Phase 2 burn race
+                                if (enemyUnitId == 1309011 && !alreadyDoomed)
+                                {
+                                    score += 380f + avgHpDmg * 12f + avgBpDmg * 8f + (enemy.IsBreakLifeZero() ? 220f : 0f);
+                                    if (effectiveIsClash && (enemyCardId == 703915 || enemyCardId == 703916 || enemyCardId == 703917) && effectiveWinRatio >= 0.45f)
+                                        score += 150f + effectiveWinRatio * 60f;
+                                }
+                                else if (enemyUnitId == 1309021 && !alreadyDoomed)
+                                {
+                                    score += 35f;
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if (enemyUnitId == 1309011 && !HasCustomBuf<BattleUnitBuf_Pluto_Barrier>(enemy) && enemy.hp <= 200f && !alreadyDoomed)
+                            score += 320f + avgHpDmg * 7f; // Focus-kill unshielded Pluto instead of fighting respawning Shades
+                        else if (enemyUnitId == 1309011 && enemy.hp <= 110f && !alreadyDoomed)
+                            score += 280f + avgHpDmg * 6f;
+                        else if (enemyUnitId == 1309021 && !alreadyDoomed)
+                            score += 48f; // Shadow clones / barrier links before Pluto
+                        else if (HasCustomBuf<BattleUnitBuf_Pluto_Barrier>(enemy) && !alreadyDoomed)
+                            score += 32f;
+                    }
                 }
 
                 if (bossCtx.IsEileenFight && !alreadyDoomed)
@@ -5847,7 +5987,9 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsKeterHeartFight && !alreadyDoomed)
                 {
+                    BattleUnitModel heartUnit = null;
                     int aliveLungs = 0;
+                    int bestLungTier = int.MaxValue;
                     float bestLungRem = float.MaxValue;
                     BattleUnitModel bestLung = null;
                     if (enemies != null)
@@ -5855,44 +5997,100 @@ namespace RuinaCompanionBridge
                         for (int li = 0; li < enemies.Count; li++)
                         {
                             var le = enemies[li];
-                            if (le == null || le.IsKnockout() || (le.UnitData?.unitData?.EnemyUnitId?.id ?? 0) != 9100522)
+                            if (le == null || le.IsKnockout()) continue;
+                            int leid = le.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                            if (leid == 9100521)
+                            {
+                                heartUnit = le;
                                 continue;
+                            }
+                            if (leid != 9100522) continue;
                             aliveLungs++;
                             if (le.IsBreakLifeZero()) continue;
                             float lq = (queuedDmg != null && queuedDmg.TryGetValue(li, out float lqv)) ? lqv : 0f;
                             float lrem = le.hp - lq;
-                            if (lrem > 0f && lrem < bestLungRem)
+                            if (lrem <= 0f) continue;
+                            int tier = 5;
+                            if (HasCustomBuf<BattleUnitBuf_KeterFinal_LungBuf4>(le)) tier = 0;
+                            else if (HasCustomBuf<BattleUnitBuf_KeterFinal_LungBuf2>(le)) tier = 1;
+                            else if (HasCustomBuf<BattleUnitBuf_KeterFinal_LungBuf1>(le)) tier = 2;
+                            else if (HasCustomBuf<BattleUnitBuf_KeterFinal_FerventBeats>(le)) tier = 3;
+                            else if (HasCustomBuf<BattleUnitBuf_KeterFinal_LungBuf3>(le)) tier = 4;
+                            if (tier < bestLungTier || (tier == bestLungTier && lrem < bestLungRem))
                             {
+                                bestLungTier = tier;
                                 bestLungRem = lrem;
                                 bestLung = le;
                             }
                         }
                     }
-                    bool isLearnCard = string.Equals(card.GetName(), "Learn", StringComparison.OrdinalIgnoreCase);
+                    bool heartStaggered = heartUnit != null && heartUnit.IsBreakLifeZero();
+                    bool isLearnCard = cardXmlId == 1100001 || cardXmlId == 1100002
+                        || string.Equals(card.GetName(), "Learn", StringComparison.OrdinalIgnoreCase);
                     if (isLearnCard)
                     {
-                        if (enemyUnitId == 9100521 && effectiveIsClash && enemyCardId == 9910201)
-                            return 1500f; // Proven LoR counter: Learn into Aspiration's Pulsation block-counter shatters 600 BP!
-                        if (enemyUnitId == 9100521)
-                            score += 450f;
+                        if (enemyUnitId == 9100521 && effectiveIsClash && enemyCardId == 9910201 && !heartStaggered)
+                            return 2000f; // Proven LoR counter: Learn into Aspiration's Pulsation block-counter shatters 600 BP!
+                        if (enemyUnitId == 9100521 && !heartStaggered)
+                            score += 200f;
                         else
+                            score -= 500f; // Never waste Learn on Lungs or already-staggered Heart
+                    }
+                    else if (cardXmlId == 608004)
+                    {
+                        if (enemyUnitId == 9100521 && (heartStaggered || enemyCardId == 9910201))
+                            score += 420f; // Shred Aspiration's block dice / nuke staggered Heart with Disposal
+                        else if (enemyUnitId == 9100522)
+                            score -= 320f; // Save Disposal for Aspiration
+                    }
+                    else if (heartStaggered)
+                    {
+                        if (enemyUnitId == 9100521)
+                            score += 650f + avgHpDmg * 12f; // Burst staggered Heart to win immediately (OnDie kills all Lungs)
+                        else if (enemyUnitId == 9100522)
                             score -= 220f;
                     }
-                    bool heartActionTurn = IncomingMassHasCard(incomingMassList, 9910204);
-                    if (isMass && aliveLungs >= 3)
-                        score += 120f; // Soften all 4 Lungs evenly instead of leaving 2 alive with FerventBeats.
-                    if (enemyUnitId == 9100522 && !enemy.IsBreakLifeZero())
+                    else
                     {
-                        bool isBestLung = enemy == bestLung;
-                        // PassiveAbility_1005221 gives surviving Lungs FerventBeats (+4 Str/End/Prot) when aliveLungs <= 2.
-                        if (aliveLungs <= 2 && cardXmlId == 506004 && effectiveIsClash && effectiveWinRatio < 0.45f)
-                            score -= 260f; // Avoid suiciding Overcharge into FerventBeats Lungs
-                        float lungUrgency = heartActionTurn ? 40f : (aliveLungs <= 2 ? 220f : 140f);
-                        score += (isBestLung ? lungUrgency : (heartActionTurn ? 10f : (aliveLungs <= 2 ? 120f : 40f))) + avgHpDmg * 2f;
-                    }
-                    else if (enemyUnitId == 9100521 && effectiveIsClash && (enemyCardId == 9910204 || enemyCardId == 9910203 || enemyCardId == 9910202))
-                    {
-                        score += (heartActionTurn ? 220f : 110f) + effectiveWinRatio * 120f;
+                        bool heartActionTurn = IncomingMassHasCard(incomingMassList, 9910204);
+                        if (isMass && aliveLungs >= 3)
+                            score += 110f; // Soften all 4 Lungs evenly instead of leaving 2 alive with FerventBeats.
+                        if (enemyUnitId == 9100522 && !enemy.IsBreakLifeZero())
+                        {
+                            if (!heartActionTurn && effectiveIsClash)
+                            {
+                                if (HasCustomBuf<BattleUnitBuf_KeterFinal_LungBuf3>(enemy) && effectiveWinRatio >= 0.50f)
+                                    score += 320f + effectiveWinRatio * 90f; // Deny +1 Eager/hit AND trigger -2 Eager drain
+                                else if ((enemyCardId == 9910213 || enemyCardId == 9910214 || enemyCardId == 9910212 || enemyCardId == 9910211) && effectiveWinRatio >= 0.45f)
+                                    score += 260f + effectiveWinRatio * 80f; // Block Lung attacks to stop Eager stacking and trigger eagerdown_nodmg
+                            }
+                            bool isBestLung = enemy == bestLung;
+                            // PassiveAbility_1005221 gives surviving Lungs FerventBeats (+4 Str/End/Prot) when aliveLungs <= 2.
+                            if (aliveLungs <= 2 && cardXmlId == 506004 && effectiveIsClash && effectiveWinRatio < 0.45f)
+                                score -= 260f; // Avoid suiciding Overcharge into FerventBeats Lungs
+                            if (!heartActionTurn)
+                                score += (isBestLung ? (aliveLungs <= 2 ? 190f : 155f) : (aliveLungs <= 2 ? 80f : 35f)) + avgHpDmg * (isBestLung ? 2.5f : 1.5f);
+                            else
+                                score += (enemy.hp <= 45f ? 120f : 25f);
+                        }
+                        else if (enemyUnitId == 9100521)
+                        {
+                            if (!heartActionTurn && enemyCardId == 9910201 && !isMass)
+                                score -= 180f; // Never feed eager1pw + block-counter Stagger into Pulsation with non-Learn cards
+                            else if (heartActionTurn)
+                            {
+                                if (cardXmlId == 611006 && effectiveIsClash && (enemyCardId == 9910204 || enemyCardId == 9910203 || enemyCardId == 9910202))
+                                    score += 140f; // Blind Faith counters Heart's massive Strength on action turns
+                                if (!effectiveIsClash && cost <= 1 && GetAverageOffensiveRoll(ally, dice) < 5f)
+                                    score -= 160f; // Avoid wasting low-roll utility cards unopposed into Beats of Aspiration Mass Summation
+                                else if (effectiveIsClash && (enemyCardId == 9910203 || enemyCardId == 9910202))
+                                    score += 260f + effectiveWinRatio * 140f;
+                                else if (effectiveIsClash && enemyCardId == 9910204)
+                                    score += 220f + effectiveWinRatio * 120f;
+                            }
+                            else if (effectiveIsClash && (enemyCardId == 9910204 || enemyCardId == 9910203 || enemyCardId == 9910202))
+                                score += 110f + effectiveWinRatio * 120f;
+                        }
                     }
                 }
 
