@@ -853,13 +853,13 @@ namespace RuinaCompanionBridge
                         // Hokma Ensemble (Pluto): mirror proven Hokma Abno priorities (avoid whitenight2 & bloodytree4).
                         if (HasScript(cand.Card.Script, "whitenight2")) score -= 200;
                         else if (HasScript(cand.Card.Script, "bloodytree4")) score -= 180;
+                        else if (HasScript(cand.Card.Script, "bloodytree1")) score += 290; // Lean, Bloody Wings (true deflect dmg vs Pluto)
                         else if (HasScript(cand.Card.Script, "bloodytree3"))
                         {
                             risk = 0;
                             score += 260;
                         }
                         else if (HasScript(cand.Card.Script, "whitenight3")) score += 210;
-                        else if (HasScript(cand.Card.Script, "bloodytree1")) score += 195;
                         else if (HasScript(cand.Card.Script, "onebadmanygood1")) score += 180;
                         else if (HasScript(cand.Card.Script, "bloodytree2")) score += 165;
                         else if (HasScript(cand.Card.Script, "plaguedoctor1")) score += 150;
@@ -5705,7 +5705,7 @@ namespace RuinaCompanionBridge
                     if (isPluto70009)
                     {
                         if (cardXmlId >= 703906 && cardXmlId <= 703910)
-                            score -= (effectiveIsClash && effectiveWinRatio < 0.45f) ? 180f : 120f; // Prefer real cards over weak 1-die Counterparts
+                            score -= (effectiveIsClash && effectiveWinRatio < 0.45f) ? 320f : 140f; // Prefer real cards over weak 1-die Counterparts
                         if (enemyUnitId == 1309011 || enemyUnitId == 1309021)
                         {
                             BattleUnitModel plutoUnit = null;
@@ -5765,17 +5765,69 @@ namespace RuinaCompanionBridge
                             }
                             else
                             {
+                                bool slotAlreadyIntercepted = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                                bool isHokmaPatron = ally.UnitData?.unitData != null && ally.UnitData.unitData.isSephirah;
+                                int guardDiceCount = 0;
+                                if (dice != null)
+                                {
+                                    for (int di = 0; di < dice.Count; di++)
+                                    {
+                                        if (dice[di] != null && dice[di].Detail == BehaviourDetail.Guard)
+                                            guardDiceCount++;
+                                    }
+                                }
+                                bool hasBlockDeflect = isHokmaPatron
+                                    && (cardXmlId == 610002 || cardXmlId == 601004 || cardXmlId == 601012 || guardDiceCount >= 2);
                                 if (cardXmlId == 1)
                                     score -= 180f; // Avoid wasting slots on weak Evade#1 in Phase 2 burn race
                                 if (enemyUnitId == 1309011 && !alreadyDoomed)
                                 {
-                                    score += 380f + avgHpDmg * 12f + avgBpDmg * 8f + (enemy.IsBreakLifeZero() ? 220f : 0f);
-                                    if (effectiveIsClash && (enemyCardId == 703915 || enemyCardId == 703916 || enemyCardId == 703917) && effectiveWinRatio >= 0.45f)
-                                        score += 150f + effectiveWinRatio * 60f;
+                                    score += 320f + avgHpDmg * 10f + avgBpDmg * 7f
+                                        + (enemy.IsBreakLifeZero() ? 260f : 0f)
+                                        + (enemy.hp <= 80f ? 140f : 0f);
+                                    if (effectiveIsClash && slotAlreadyIntercepted)
+                                        score -= 180f; // Do not double-clash Pluto while Shade/Magic go unanswered
+                                    if (effectiveIsClash && enemyCardId == 703915)
+                                    {
+                                        var sealTgt = threat?.CardData?.target;
+                                        if (sealTgt != null && HasCustomBuf<BattleUnitBuf_Pluto_Barrier>(sealTgt))
+                                            score -= 480f; // Let Hex: Seal fizzle on an already-sealed ally
+                                        else if (isHokmaPatron)
+                                            score -= 360f; // Never redirect Hex: Seal onto Hokma
+                                        else if (sealTgt != null && sealTgt != ally && sealTgt.UnitData?.unitData != null && sealTgt.UnitData.unitData.isSephirah && !slotAlreadyIntercepted)
+                                            score += 160f; // Assistant takes Hex: Seal to protect Hokma
+                                        else
+                                            score -= 120f;
+                                    }
+                                    else if (effectiveIsClash && (enemyCardId == 703916 || enemyCardId == 703917))
+                                    {
+                                        if (!slotAlreadyIntercepted && effectiveWinRatio >= 0.60f)
+                                            score += 40f;
+                                    }
+                                    else if (effectiveIsClash && (enemyCardId >= 703911 && enemyCardId <= 703913))
+                                    {
+                                        if (hasBlockDeflect && !slotAlreadyIntercepted && effectiveWinRatio >= 0.45f)
+                                            score += 210f + effectiveWinRatio * 90f; // Route Hokma Blockma for Lean, Bloody Wings true damage
+                                        else if (effectiveWinRatio < 0.35f)
+                                            score -= 240f; // Avoid throwing hopeless low-win cards into Magic attacks
+                                        else if (!slotAlreadyIntercepted && effectiveWinRatio >= 0.55f)
+                                            score += 90f + effectiveWinRatio * 50f;
+                                    }
                                 }
                                 else if (enemyUnitId == 1309021 && !alreadyDoomed)
                                 {
-                                    score += 35f;
+                                    if (plutoUnit != null && !plutoUnit.IsBreakLifeZero() && plutoUnit.hp > 70f)
+                                    {
+                                        score += (isHokmaPatron ? 110f : 230f) + avgHpDmg * 4.5f + avgBpDmg * 5.0f
+                                            + (enemy.IsBreakLifeZero() ? 160f : 0f)
+                                            + (enemy.hp <= 45f ? 120f : 0f);
+                                        if (effectiveIsClash && !slotAlreadyIntercepted && effectiveWinRatio >= 0.45f)
+                                            score += 95f;
+                                    }
+                                    else
+                                    {
+                                        score += 35f;
+                                    }
                                 }
                             }
                         }
