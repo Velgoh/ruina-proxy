@@ -537,13 +537,21 @@ namespace RuinaCompanionBridge
                 BattleUnitModel bestAlly = null;
                 float bestHp = float.NegativeInfinity;
                 var selScripts = lvlUi.selectedEmotionCard?.Card?.Script;
-                bool preferGebura = activeStageId == 206005 && StageController.Instance?.CurrentFloor == SephirahType.Gebura;
+                bool preferGebura = (activeStageId == 206005 || activeStageId == 60003 || activeStageId == 60004) && StageController.Instance?.CurrentFloor == SephirahType.Gebura;
                 bool preferBinah = StageController.Instance?.CurrentFloor == SephirahType.Binah
-                    && ((activeStageId != 208004 && activeStageId != 70008) || HasScript(selScripts, "bigbird1", "bossbird1", "longbird1", "longbird2", "longbird3"));
+                    && ((activeStageId != 208004 && activeStageId != 70008 && activeStageId != 60003 && activeStageId != 60004) || HasScript(selScripts, "bigbird1", "bossbird1", "longbird1", "longbird2", "longbird3"));
                 bool preferBinahPtCarry = (activeStageId == 208004 || activeStageId == 70008) && StageController.Instance?.CurrentFloor == SephirahType.Binah
                     && HasScript(selScripts, "bigbird2", "smallbird2", "bossbird3", "smallbird1", "bigbird3");
-                bool preferHokma = activeStageId == 209004 && StageController.Instance?.CurrentFloor == SephirahType.Hokma
+                bool preferHokma = (activeStageId == 209004 || activeStageId == 60004) && StageController.Instance?.CurrentFloor == SephirahType.Hokma
                     && HasScript(selScripts, "bloodytree1", "bloodytree2", "bloodytree3", "whitenight1", "whitenight3", "plaguedoctor1", "onebadmanygood1", "silence2");
+                bool preferKeterAngelaSustain = activeStageId == 210009 && StageController.Instance?.CurrentFloor == SephirahType.Keter
+                    && HasScript(selScripts, "bloodbath", "bloodbath2", "heart", "snowqueen1");
+                bool preferKeterCarry = activeStageId == 210009 && StageController.Instance?.CurrentFloor == SephirahType.Keter
+                    && HasScript(selScripts, "bloodbath3", "pinocchio3", "snowqueen2", "snowqueen3");
+                bool preferYesodCarry = (activeStageId == 60003 || activeStageId == 60004) && StageController.Instance?.CurrentFloor == SephirahType.Yesod
+                    && HasScript(selScripts, "murderer", "murderer2", "helper2", "helper3", "singingMachine2", "singingMachine3", "freischutz3", "butterfly1", "butterfly2");
+                bool preferKeterRoland60004 = activeStageId == 60004 && StageController.Instance?.CurrentFloor == SephirahType.Keter
+                    && HasScript(selScripts, "bloodbath", "bloodbath2", "bloodbath3", "heart", "pinocchio3", "snowqueen1", "snowqueen2", "snowqueen3");
                 bool preferMalkuthXiaoMemory = activeStageId == 70001 && HasScript(selScripts, "teddy2");
                 bool avoidMalkuthXiaoBurnTarget = activeStageId == 70001 && HasScript(selScripts, "queenbee3", "fairy1", "fairy2");
                 bool preferChainedWrath = HasScript(selScripts, "murderer2");
@@ -564,6 +572,14 @@ namespace RuinaCompanionBridge
                             score += 700f;
                         if (preferHokma && a.UnitData?.unitData != null && a.UnitData.unitData.isSephirah && a.UnitData.unitData.OwnerSephirah == SephirahType.Hokma)
                             score += 600f;
+                        if (preferKeterAngelaSustain && a.UnitData?.unitData != null && a.UnitData.unitData.isSephirah)
+                            score += 700f; // Keep Angela alive on 210009!
+                        if (preferKeterCarry && UnitHasPassive<PassiveAbility_250127>(a))
+                            score += 650f; // Purple Tear carry on 210009
+                        if (preferYesodCarry && UnitHasPassive<PassiveAbility_250127>(a))
+                            score += activeStageId == 60004 ? 900f : 650f; // Always give PT Myongest Chained Wrath/Rhythm/Dark Flame on 60004!
+                        if (preferKeterRoland60004 && a.UnitData?.unitData != null && a.UnitData.unitData.isSephirah)
+                            score += 600f; // Buff Black Silence Roland on 60004 Keter!
                         if (preferMalkuthXiaoMemory && (UnitHasPassive<PassiveAbility_250036>(a) || UnitHasPassive<PassiveAbility_250336>(a)))
                             score += 600f; // Put Happy Memories on Burn-immune Xiao so her 3x Chi Wen go 0-cost!
                         if (avoidMalkuthXiaoBurnTarget && (UnitHasPassive<PassiveAbility_250036>(a) || UnitHasPassive<PassiveAbility_250336>(a)))
@@ -623,6 +639,22 @@ namespace RuinaCompanionBridge
                             else if (egoName.IndexOf("Wingbeat", StringComparison.OrdinalIgnoreCase) >= 0)
                                 s += 45f; // Heavy heal keeps Burn-stacked Malkuth alive!
                         }
+                        else if (activeStageId == 60004 && slot.CardModel != null)
+                        {
+                            string egoName = slot.CardModel.GetName() ?? "";
+                            if (egoName.IndexOf("Solemn Lament", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 120f;
+                            else if (egoName.IndexOf("Regret", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 95f;
+                            else if (egoName.IndexOf("Twilight", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 90f;
+                            else if (egoName.IndexOf("Grinder Mk", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 65f;
+                            else if (egoName.IndexOf("Paradise Lost", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 60f;
+                            else if (egoName.IndexOf("Magic Bullet", StringComparison.OrdinalIgnoreCase) >= 0)
+                                s += 50f;
+                        }
                         string offerName = slot.CardModel?.GetName() ?? ("EGO#" + (slot.EgoXmlData?.id ?? 0));
                         egoOffers.Add(offerName + "(c" + (slot.CardModel != null ? slot.CardModel.GetCost() : -1) + ",s=" + s.ToString("F1") + ")");
                         if (s > bestEgoScore)
@@ -647,7 +679,17 @@ namespace RuinaCompanionBridge
             if (lvlUi.candidates != null)
             {
                 if (_abnoPickedThisPopup)
-                    return true;
+                {
+                    if (activeStageId == 60004 && !lvlUi.selectedCard && Time.unscaledTime - _lastLevelUpActionAt >= 4.0f)
+                    {
+                        AutoBattleLog.Write("[LEVELUP-RECOVER] Resetting stalled _abnoPickedThisPopup on 60004");
+                        _abnoPickedThisPopup = false;
+                    }
+                    else
+                    {
+                        return true;
+                    }
+                }
                 EmotionPassiveCardUI bestCard = null;
                 int bestScore = int.MinValue;
                 var abnoOffers = new List<string>();
@@ -791,6 +833,122 @@ namespace RuinaCompanionBridge
                         else if (HasScript(cand.Card.Script, "longbird2")) score += 95;
                         else if (HasScript(cand.Card.Script, "bossbird3")) score += 85;
                         else if (HasScript(cand.Card.Script, "smallbird2")) score += 75;
+                    }
+                    else if (activeStageId == 210009)
+                    {
+                        // Keter Realization Silent Girl: avoid self-kill heart_rush and cost-RNG pinocchio2.
+                        if (HasScript(cand.Card.Script, "heart_rush")) score -= 400;
+                        else if (HasScript(cand.Card.Script, "pinocchio2")) score -= 200;
+                        else if (HasScript(cand.Card.Script, "heart")) score += 210;
+                        else if (HasScript(cand.Card.Script, "bloodbath")) score += 190;
+                        else if (HasScript(cand.Card.Script, "pinocchio3")) score += 175;
+                        else if (HasScript(cand.Card.Script, "bloodbath2")) score += 160;
+                        else if (HasScript(cand.Card.Script, "bloodbath3")) score += 155;
+                        else if (HasScript(cand.Card.Script, "snowqueen1")) score += 145;
+                        else if (HasScript(cand.Card.Script, "snowqueen2")) score += 140;
+                        else if (HasScript(cand.Card.Script, "snowqueen3")) score += 130;
+                    }
+                    else if (activeStageId == 60003 || activeStageId == 60004)
+                    {
+                        var curFl = StageController.Instance?.CurrentFloor ?? SephirahType.None;
+                        if (curFl == SephirahType.Yesod)
+                        {
+                            if (HasScript(cand.Card.Script, "murderer2")) { risk = 0; score += 350; }
+                            else if (HasScript(cand.Card.Script, "freischutz3"))
+                            {
+                                score -= 300; // Dark Flame makes Yesod's squad take 2.0x Fatal dmg on 60003 & 60004!
+                            }
+                            else if (HasScript(cand.Card.Script, "singingMachine2")) { risk = 0; score += 260; }
+                            else if (HasScript(cand.Card.Script, "helper3")) score += 220;
+                            else if (HasScript(cand.Card.Script, "butterfly3")) score += 180;
+                            else if (HasScript(cand.Card.Script, "helper2")) score += 180;
+                            else if (HasScript(cand.Card.Script, "butterfly2")) score += 150;
+                            else if (HasScript(cand.Card.Script, "murderer")) score += 140;
+                            else if (HasScript(cand.Card.Script, "butterfly1")) score += 135;
+                            else if (HasScript(cand.Card.Script, "singingMachine3")) { risk = 0; score += 125; }
+                            else if (HasScript(cand.Card.Script, "murderer3")) { risk = 0; score += 115; }
+                            else if (HasScript(cand.Card.Script, "freischutz2")) score -= 180;
+                        }
+                        else if (curFl == SephirahType.Binah)
+                        {
+                            if (HasScript(cand.Card.Script, "bossbird2")) score -= 180;
+                            else if (HasScript(cand.Card.Script, "bossbird4"))
+                            {
+                                if (aliveAlliesCnt <= 2) score += 120;
+                                else score -= 180;
+                            }
+                            else if (HasScript(cand.Card.Script, "bigbird1")) score += 165;
+                            else if (HasScript(cand.Card.Script, "bossbird1")) score += 155;
+                            else if (HasScript(cand.Card.Script, "bossbird5")) score += 140;
+                            else if (HasScript(cand.Card.Script, "bigbird2")) score += 125;
+                            else if (HasScript(cand.Card.Script, "longbird2")) score += 110;
+                            else if (HasScript(cand.Card.Script, "bossbird3")) score += 95;
+                            else if (HasScript(cand.Card.Script, "smallbird2")) score += 85;
+                        }
+                        else if (curFl == SephirahType.Gebura)
+                        {
+                            if (HasScript(cand.Card.Script, "nothing3")) score += 180;
+                            else if (HasScript(cand.Card.Script, "nothing1")) score += 155;
+                            else if (HasScript(cand.Card.Script, "nothing2")) score += 145;
+                            else if (HasScript(cand.Card.Script, "danggocreature1")) score += 135;
+                            else if (HasScript(cand.Card.Script, "bigbadwolf1")) score += 115;
+                            else if (HasScript(cand.Card.Script, "nosferatu3")) score += 105;
+                            else if (HasScript(cand.Card.Script, "bigbadwolf3")) score += 95;
+                            else if (HasScript(cand.Card.Script, "bigbadwolf2")) score += (activeStageId == 60003 ? -400 : 85);
+                            else if (HasScript(cand.Card.Script, "danggocreature3") && aliveAlliesCnt <= 2)
+                            {
+                                risk = 0;
+                                score += 160;
+                            }
+                        }
+                        else if (curFl == SephirahType.Chesed)
+                        {
+                            if (HasScript(cand.Card.Script, "waybackhome2")) score -= 400; // Prevent LevelUpUI deadlock on 60004 Chesed Wave 2!
+                            else if (HasScript(cand.Card.Script, "wizard1", "wizard3")) score += 155;
+                            else if (HasScript(cand.Card.Script, "waybackhome1")) score += 145;
+                            else if (HasScript(cand.Card.Script, "lumberjack2")) score += 135;
+                            else if (HasScript(cand.Card.Script, "ozma1")) score += 115;
+                            else if (HasScript(cand.Card.Script, "scarecrow1", "scarecrow2")) score += 90;
+                        }
+                        else if (curFl == SephirahType.Keter && activeStageId == 60004)
+                        {
+                            if (HasScript(cand.Card.Script, "heart_rush")) score -= 400;
+                            else if (HasScript(cand.Card.Script, "pinocchio2")) score -= 200;
+                            else if (HasScript(cand.Card.Script, "bloodbath")) score += 190;
+                            else if (HasScript(cand.Card.Script, "heart")) score += 185;
+                            else if (HasScript(cand.Card.Script, "pinocchio3")) score += 175;
+                            else if (HasScript(cand.Card.Script, "bloodbath2")) score += 160;
+                            else if (HasScript(cand.Card.Script, "bloodbath3")) score += 155;
+                            else if (HasScript(cand.Card.Script, "snowqueen1")) score += 145;
+                            else if (HasScript(cand.Card.Script, "snowqueen2")) score += 140;
+                            else if (HasScript(cand.Card.Script, "snowqueen3")) score += 130;
+                        }
+                        else if (curFl == SephirahType.Netzach && activeStageId == 60004)
+                        {
+                            if (HasScript(cand.Card.Script, "alriune3")) { risk = 0; score += 210; }
+                            else if (HasScript(cand.Card.Script, "porccubus")) { risk = 0; score += 190; }
+                            else if (HasScript(cand.Card.Script, "galaxyChild")) { risk = 0; score += 180; }
+                            else if (HasScript(cand.Card.Script, "orchestra3", "orchestra1")) { risk = 0; score += 165; }
+                            else if (HasScript(cand.Card.Script, "fragmentSpace", "fragmentSpace2")) score += 140;
+                            else if (HasScript(cand.Card.Script, "alriune1", "alriune2")) score += 125;
+                        }
+                        else if (curFl == SephirahType.Hokma)
+                        {
+                            if (HasScript(cand.Card.Script, "whitenight2")) score -= 200;
+                            else if (HasScript(cand.Card.Script, "bloodytree4")) score -= 180;
+                            else if (HasScript(cand.Card.Script, "bloodytree3"))
+                            {
+                                risk = 0;
+                                score += 260;
+                            }
+                            else if (HasScript(cand.Card.Script, "whitenight3")) score += 205;
+                            else if (HasScript(cand.Card.Script, "bloodytree1")) score += 195;
+                            else if (HasScript(cand.Card.Script, "onebadmanygood1")) score += 180;
+                            else if (HasScript(cand.Card.Script, "bloodytree2")) score += 165;
+                            else if (HasScript(cand.Card.Script, "plaguedoctor1")) score += 140;
+                            else if (HasScript(cand.Card.Script, "silence2")) score += 140;
+                            else if (HasScript(cand.Card.Script, "whitenight1")) score += 95;
+                        }
                     }
                     score -= risk;
                     abnoOffers.Add(cand.Card.Name + "(" + cand.Card.State + ",s=" + score + ",risk=" + risk + ")");
@@ -1758,6 +1916,10 @@ namespace RuinaCompanionBridge
                     {
                         desiredStanceCard = 609023; // Permanent Guard Stance: 100% immune to Bleed/Binding/Paralysis + Block-Stagger!
                     }
+                    else if (activeStageId == 60004 || activeStageId == 60003 || activeStageId == 210009)
+                    {
+                        desiredStanceCard = 609023; // Permanent Guard Stance: immune to Burn/Smoke/Bleed/Bind/Nail/Gaze/Paralysis!
+                    }
                 }
 
                 for (int ci = 0; ci < allCandidates.Count && instantCastCount < 8; ci++)
@@ -2216,7 +2378,7 @@ namespace RuinaCompanionBridge
                                     ? enemy.speedDiceResult.Count
                                     : 1;
                                 if (!enemy.IsTargetable_theLast() && slotCount > 1)
-                                    slotCount = 1;
+                                    slotCount = activeStageId == 60003 ? (slotCount - 1) : 1;
 
                                 for (int eSlot = 0; eSlot < slotCount; eSlot++)
                                 {
@@ -2842,7 +3004,7 @@ namespace RuinaCompanionBridge
                                 ctx.IsMosbFinalFight = true;
                             else if (p is PassiveAbility_1005311 || p is PassiveAbility_1005312)
                                 ctx.IsKeterPinocchioFight = true;
-                            else if (p is PassiveAbility_1005511 || p is PassiveAbility_1005512)
+                            else if (p is PassiveAbility_1005511 || p is PassiveAbility_1005512 || p is PassiveAbility_1005561)
                                 ctx.IsKeterSilentGirlFight = true;
                             else if (p is PassiveAbility_601011 pr && _fiRedKnifeAtk != null)
                             {
@@ -2932,7 +3094,7 @@ namespace RuinaCompanionBridge
                         hasGeburaWolf = true;
                     else if (eid == 9060521)
                         hasGeburaBigWolf = true;
-                    else if (eid == 1309011 || eid == 1309021)
+                    else if (eid == 1309011 || eid == 1309021 || eid == 1409011 || eid == 1409021)
                         ctx.IsPlutoFight = true;
                     else if (eid == 1303011 || eid == 1303021)
                         ctx.IsGretaFight = true;
@@ -2947,6 +3109,8 @@ namespace RuinaCompanionBridge
                     else if (eid == 60005 || eid == 60006 || eid == 60007 || eid == 60008 || eid == 60106 || eid == 60107)
                         ctx.IsBlackSilenceFight = true;
                     else if (eid == 1405011 || eid == 1405021 || eid == 1405031 || eid == 1405041 || eid == 1410012)
+                        ctx.IsDistortedEnsembleFight = true;
+                    if (eid >= 1401011 && eid <= 1410012)
                         ctx.IsDistortedEnsembleFight = true;
                     if (eid == 9100402)
                     {
@@ -5589,24 +5753,85 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsKeterSilentGirlFight)
                 {
+                    bool isAngela = ally.UnitData?.unitData != null && ally.UnitData.unitData.isSephirah;
+                    // Phase 3 finisher: ALWAYS play Angela's Cogito card (9910021) on Remorse!
+                    if (cardXmlId == 9910021)
+                        return 2500f;
+                    if (isAngela && UnitHasPassive<PassiveAbility_1005561>(enemy))
+                    {
+                        // Phase 3 Remorse is immune to everything except 9910021; don't waste Light before Cogito arrives.
+                        return -200f;
+                    }
+
+                    // Guilt (9910505) disposal based on Sin_Ready countdown and remaining adds
+                    int sinReady = 99;
+                    int aliveAdds = 0;
+                    int aliveDesires = 0;
+                    if (enemies != null)
+                    {
+                        for (int si = 0; si < enemies.Count; si++)
+                        {
+                            var se = enemies[si];
+                            if (se == null || se.IsKnockout()) continue;
+                            int seid = se.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                            if (seid == 9100554 || seid == 9100555)
+                                aliveAdds++;
+                            if (seid == 9100554)
+                                aliveDesires++;
+                            if (sinReady == 99)
+                            {
+                                var sinBuf = se.bufListDetail?.GetActivatedBufList()?.Find(b => b is BattleUnitBuf_KeterFinal_SilenceGirl_Sin_Ready);
+                                if (sinBuf != null)
+                                    sinReady = sinBuf.stack;
+                            }
+                        }
+                    }
                     if (cardXmlId == 9910505)
                     {
                         if (cost <= 0)
-                            return 450f; // Dispose Guilt only once cost-reduced to 0 by killing adds
+                            return 900f;
+                        if ((sinReady <= 2 || aliveAdds == 0) && cost <= simLight && !hasIncomingMass)
+                            return 950f;
                         return HardVetoScore;
                     }
                     if (UnitHasPassive<PassiveAbility_1005511>(enemy))
                         return HardVetoScore;
-                    if (effectiveIsClash && threat?.TargetAlly != null
-                        && threat.TargetAlly.UnitData?.unitData != null
-                        && threat.TargetAlly.UnitData.unitData.isSephirah
-                        && threat.TargetAlly.hp < threat.TargetAlly.MaxHp * 0.7f)
+
+                    bool enemyIsEnraged = HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_BlackHand_Attacked>(enemy);
+                    bool allyHasGaze = HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Attack>(ally)
+                        || HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Attacked>(ally)
+                        || HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Defense>(ally);
+                    int allyGuiltCost = 0;
+                    var guiltCard = ally.allyCardDetail?.GetAllDeck()?.Find(c => c != null && c.GetID() != null && c.GetID().id == 9910505);
+                    if (guiltCard != null) allyGuiltCost = guiltCard.GetCost();
+                    // Whispering Instincts (9100555) uses counter-only pages (#9910537/#9910538) with +guiltCost Power (+9 Power!).
+                    // Never feed single-target attacks from Guilt holders into its counters; Mass Attacks & Gaze Power-Null bypass/nullify them safely.
+                    if (enemyUnitId == 9100555 && !isMass && !allyHasGaze && allyGuiltCost >= 3
+                        && enemyCardId != 9910534 && enemyCardId != 9910533
+                        && !enemy.IsBreakLifeZero() && enemy.turnState != BattleUnitTurnState.BREAK
+                        && estRemainingHp > 20f)
                     {
-                        score += 120f; // Protect Angela from getting burst down in R7.
+                        return HardVetoScore;
+                    }
+                    if (allyHasGaze && effectiveIsClash && (enemyIsEnraged || enemyUnitId == 9100555)
+                        && (!isAngela || ally.hp >= ally.MaxHp * 0.50f))
+                    {
+                        score += 240f; // Power-Null completely negates +10 Power Residual Desire & +9 Power Whispering Instincts!
+                    }
+                    // Protect Angela (PassiveAbility_1005011 wipes the entire floor if Angela dies!).
+                    bool targetIsAngela = threat?.TargetAlly != null
+                        && threat.TargetAlly.UnitData?.unitData != null
+                        && threat.TargetAlly.UnitData.unitData.isSephirah;
+                    if (effectiveIsClash && targetIsAngela && threat.TargetAlly.hp < threat.TargetAlly.MaxHp * 0.70f)
+                    {
+                        if (!isAngela && !(enemyUnitId == 9100555 && !allyHasGaze) && !(enemyIsEnraged && effectiveWinRatio < 0.55f))
+                            score += 140f;
+                        else if (isAngela && enemyIsEnraged && effectiveWinRatio < 0.75f)
+                            score -= 300f;
                     }
                     if ((enemyUnitId == 9100554 || enemyUnitId == 9100555) && !alreadyDoomed)
                     {
-                        float bestAddRem = float.MaxValue;
+                        float bestAddPrio = float.MaxValue;
                         BattleUnitModel bestAdd = null;
                         if (enemies != null)
                         {
@@ -5616,45 +5841,307 @@ namespace RuinaCompanionBridge
                                 int seid = se?.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
                                 if (se != null && !se.IsKnockout() && (seid == 9100554 || seid == 9100555))
                                 {
+                                    bool seEnraged = seid == 9100554 && HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_BlackHand_Attacked>(se);
                                     float sq = (queuedDmg != null && queuedDmg.TryGetValue(si, out float sqv)) ? sqv : 0f;
                                     float srem = se.hp - sq;
-                                    if (srem > 0f && srem < bestAddRem)
+                                    if (srem > 0f)
                                     {
-                                        bestAddRem = srem;
-                                        bestAdd = se;
+                                        float prio = seEnraged ? srem * 0.65f : srem;
+                                        if (prio < bestAddPrio)
+                                        {
+                                            bestAddPrio = prio;
+                                            bestAdd = se;
+                                        }
                                     }
                                 }
                             }
                         }
                         bool isBestAdd = enemy == bestAdd;
-                        score += (isBestAdd ? 160f : 40f) + (estRemainingHp <= 45f ? 140f : 0f) + avgHpDmg * 2f;
+                        score += (isBestAdd ? 170f : 40f) + (estRemainingHp <= 45f ? 140f : 0f) + avgHpDmg * 2f;
+                    }
+                    else if (aliveDesires == 0 && UnitHasPassive<PassiveAbility_1005512>(enemy) && !alreadyDoomed)
+                    {
+                        score += 220f + avgHpDmg * 2.5f; // Clean Remorse burn-down once all Residual Desires are dead
+                    }
+
+                    // Gaze compliance
+                    if (HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Defense>(ally) && dice != null)
+                    {
+                        for (int gi = 0; gi < dice.Count; gi++)
+                        {
+                            if (dice[gi] != null && dice[gi].Type == BehaviourType.Def)
+                            {
+                                score += 90f;
+                                break;
+                            }
+                        }
+                    }
+                    if (HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Attack>(ally) && avgHpDmg > 0f)
+                        score += 60f;
+
+                    // Encourage Angela to use her unused Personal E.G.O.s safely
+                    if (isAngela && isEgo && card.XmlData != null && card.XmlData.IsPersonal()
+                        && card.HasBuf<EnemyTeamStageManager_KeterFinal.BattleDiceCardBuf_angelaEgoUsed>()
+                        && !(effectiveIsClash && enemyIsEnraged && effectiveWinRatio < 0.65f))
+                    {
+                        score += 140f;
                     }
                 }
 
                 if (bossCtx.IsBlackSilenceFight && !alreadyDoomed)
                 {
-                    if (effectiveIsClash && (enemyCardId == 705201 || enemyCardId == 705211))
-                        score += 260f + effectiveWinRatio * 120f; // Redirect Dark/Ashen Bond to gain BlackEnergy/WhiteEnergy.
-                    if (effectiveIsClash && effectiveWinRatio >= 0.40f
-                        && ((enemyUnitId == 60007 && HasCustomBuf<BattleUnitBuf_BlackEnergy>(ally))
-                            || (enemyUnitId == 60107 && HasCustomBuf<BattleUnitBuf_WhiteEnergy>(ally))))
-                        score += 180f + effectiveWinRatio * 90f; // Winning clashes breaks SpiritLink stacks.
-                    if (enemyUnitId == 60107)
-                        score += 50f; // Angelica duo focus in Phase 3
+                    bool bsSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                    // Spread clashes onto uncontested Black Silence slots & stop Durandal (+2 Str x2), Atelier Logic, Crystal Atelier, Wheels, Furioso.
+                    if (effectiveIsClash && !bsSlotTaken)
+                    {
+                        if (enemyCardId == 702009 || enemyCardId == 702010 || enemyCardId == 702008 || enemyCardId == 702007 || enemyCardId == 702002)
+                            score += 240f + effectiveWinRatio * 140f;
+                        else if (effectiveWinRatio >= 0.40f)
+                            score += 180f + effectiveWinRatio * 80f;
+                    }
+
+                    // Phase 2: kill 60106 adds while Roland (60006) > 300 HP for 50 free dmg each at round end.
+                    if (enemyUnitId == 60106)
+                    {
+                        BattleUnitModel p2Roland = enemies?.Find(e => e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 60006);
+                        if (p2Roland != null && p2Roland.hp > 300f)
+                            score += 150f + (avgHpDmg >= estRemainingHp ? 110f : 0f);
+                    }
+                    else if (enemyUnitId == 60006 && enemy.hp <= 300f)
+                    {
+                        score += 140f + avgHpDmg * 2f;
+                    }
+
+                    // Phase 3: Same-turn Dark Bond (705201) -> Angelica Unstable Bond (705212) and Ashen Bond (705211) -> Roland Unstable Bond (705202),
+                    // PLUS focus Roland (60007, never heals!) instead of Angelica (60107, full-heals to 350/350 every 3-scene Soul Link reset!).
+                    if (enemyUnitId == 60007 || enemyUnitId == 60107)
+                    {
+                        bool allyQueuedDarkBond = false;
+                        bool allyQueuedAshenBond = false;
+                        var aSlots = ally.cardSlotDetail?.cardAry;
+                        if (aSlots != null)
+                        {
+                            for (int ai = 0; ai < aSlots.Count; ai++)
+                            {
+                                var act = aSlots[ai];
+                                if (act == null || act.target == null) continue;
+                                var tSlots = act.target.cardSlotDetail?.cardAry;
+                                int ts = act.targetSlotOrder;
+                                if (tSlots != null && ts >= 0 && ts < tSlots.Count && tSlots[ts]?.card != null)
+                                {
+                                    int tid = tSlots[ts].card.GetID().id;
+                                    if (tid == 705201) allyQueuedDarkBond = true;
+                                    else if (tid == 705211) allyQueuedAshenBond = true;
+                                }
+                            }
+                        }
+
+                        if (effectiveIsClash && !bsSlotTaken && (enemyCardId == 705201 || enemyCardId == 705211))
+                        {
+                            if (allyQueuedDarkBond || allyQueuedAshenBond)
+                                score -= 220f; // Don't stack both bonds on the same ally!
+                            else if (ally.hp >= ally.MaxHp * 0.45f)
+                                score += 290f + effectiveWinRatio * 120f; // Healthy ally redirects Dark/Ashen Bond to gain Presence at Combat Start!
+                            else
+                                score += 90f;
+                        }
+
+                        if (effectiveIsClash && !bsSlotTaken && effectiveWinRatio >= 0.40f)
+                        {
+                            if (enemyCardId == 705212 && (allyQueuedDarkBond || HasCustomBuf<BattleUnitBuf_BlackEnergy>(ally)))
+                                score += 420f + effectiveWinRatio * 160f; // Same ally with Dark Presence breaks Soul Link vs Angelica's Unstable Bond!
+                            else if (enemyCardId == 705202 && (allyQueuedAshenBond || HasCustomBuf<BattleUnitBuf_WhiteEnergy>(ally)))
+                                score += 420f + effectiveWinRatio * 160f; // Same ally with Ashen Presence breaks Soul Link vs Roland's Unstable Bond!
+                        }
+
+                        bool roland3Alive = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 60007);
+                        bool spiritLinked = enemy.bufListDetail?.GetActivatedBufList()?.Exists(b => b != null && b.GetType().Name.IndexOf("SpiritLink", StringComparison.OrdinalIgnoreCase) >= 0) ?? false;
+                        if (enemyUnitId == 60007)
+                        {
+                            // Primary Phase 3 target: Roland NEVER heals across Soul Link cycles!
+                            score += (spiritLinked ? 260f : 380f) + avgHpDmg * 2.5f + (avgHpDmg >= estRemainingHp ? 180f : 0f);
+                        }
+                        else if (enemyUnitId == 60107)
+                        {
+                            if (roland3Alive)
+                            {
+                                if (!effectiveIsClash && enemy.hp > 110f)
+                                    score -= 180f; // Stop dumping unopposed hits into regenerating Angelica while Roland lives!
+                                else if (effectiveIsClash && effectiveWinRatio >= 0.45f)
+                                    score += 95f;
+                            }
+                            else
+                            {
+                                score += 380f + avgHpDmg * 3.0f;
+                            }
+                        }
+                    }
+
+                    // Phase 4: Weapons (60108..60188) grant Roland_4th_Lie_Weapon to bypass 20% dmg negation.
+                    bool hasLieWeapon = HasCustomBuf<BattleUnitBuf_Roland_4th_Lie_Weapon>(ally);
+                    if (enemyUnitId >= 60108 && enemyUnitId <= 60188)
+                    {
+                        if (!hasLieWeapon)
+                            score += 170f + (avgHpDmg >= estRemainingHp ? 140f : 0f);
+                        else
+                            score += 45f;
+                    }
+                    else if (enemyUnitId >= 60208 && enemyUnitId <= 60238)
+                    {
+                        // Phase 4B afterimages while Roland is untargetable
+                        score += 190f + ((enemyUnitId == 60228 || enemyUnitId == 60238) ? 65f : 0f) + (avgHpDmg >= estRemainingHp ? 120f : 0f);
+                    }
+                    else if (enemyUnitId == 60008)
+                    {
+                        bool isP4B = UnitHasPassive<PassiveAbility_170311>(enemy);
+                        if (isP4B)
+                            score += 240f + avgHpDmg * 3f;
+                        else if (hasLieWeapon)
+                            score += 220f + avgHpDmg * 2f;
+                        if (effectiveIsClash && (enemyCardId == 702310 || enemyCardId == 702313 || enemyCardId == 702314))
+                            score += (enemyCardId == 702314 ? 260f : 180f) + effectiveWinRatio * 100f;
+                    }
+                    if (isMass && enemies != null)
+                    {
+                        int aliveWeapons = 0;
+                        for (int wi = 0; wi < enemies.Count; wi++)
+                        {
+                            int weid = enemies[wi]?.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                            if (enemies[wi] != null && !enemies[wi].IsKnockout() && weid >= 60108 && weid <= 60188)
+                                aliveWeapons++;
+                        }
+                        if (aliveWeapons >= 2)
+                            score += 160f;
+                    }
                 }
 
                 if (bossCtx.IsDistortedEnsembleFight && !alreadyDoomed)
                 {
-                    if (enemyUnitId == 1402011)
-                        score += 140f; // Distorted Wave 1 focus: Eileen -> Bremen -> Philip -> Greta.
-                    else if (enemyUnitId == 1404011)
-                        score += 95f;
-                    else if (enemyUnitId == 1401011)
-                        score += 65f;
-                    else if (enemyUnitId == 1403011)
-                        score += 30f;
-                    else if (enemyUnitId == 1405041 || enemyUnitId == 1405021 || enemyUnitId == 1405031)
-                        score += 35f; // Oswald adds before lethal wipe
+                    bool isWave1 = enemyUnitId == 1401011 || enemyUnitId == 1402011 || enemyUnitId == 1403011 || enemyUnitId == 1404011;
+                    bool deSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                    // Spread clashes onto uncontested enemy dice across ALL waves so Philip/Greta/Tanya/Jae-heon don't hit free!
+                    if (effectiveIsClash && !deSlotTaken && effectiveWinRatio >= 0.45f)
+                        score += 150f + effectiveWinRatio * 50f;
+
+                    // Wave 1 focus order: Bremen (60 BP, +3 Str/End/Haste on death) -> Philip (stop Burn/Mass!) -> Eileen (10 Smoke on death) -> Greta.
+                    if (isWave1)
+                    {
+                        bool bremenAlive = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1404011);
+                        bool philipAlive = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1401011);
+                        bool eileenAlive = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1402011);
+                        if (enemyUnitId == 1404011)
+                            score += 240f + avgBpDmg * 2.5f + (avgHpDmg >= estRemainingHp ? 150f : 0f);
+                        else if (enemyUnitId == 1401011)
+                            score += (bremenAlive ? 45f : 240f) + (avgHpDmg >= estRemainingHp ? 150f : 0f);
+                        else if (enemyUnitId == 1402011)
+                            score += ((bremenAlive || philipAlive) ? 35f : 220f) + (avgHpDmg >= estRemainingHp ? 150f : 0f);
+                        else if (enemyUnitId == 1403011)
+                        {
+                            if ((bremenAlive || philipAlive || eileenAlive) && !effectiveIsClash)
+                                score -= 160f;
+                            else
+                                score += 60f;
+                        }
+                        // Avoid blowing 5-cost Great Split on an enemy that is already nearly dead/staggered.
+                        if (cardXmlId == 607008 || cardXmlId == 607001 || cardXmlId == 607002 || cost >= 4)
+                        {
+                            if (estRemainingHp <= 65f)
+                                score -= 240f;
+                        }
+                    }
+
+                    // Wave 2: Jae-heon (strips Jaeheon_Alive + Bind/Strings + team buff) -> Tanya (5 Speed Dice burst) -> Circus/Oswald.
+                    // Exception: finish already-staggered Oswald or low-HP Tanya (<= 160 HP) immediately; stop chasing resummoned Circus adds while Jae-heon/Tanya live!
+                    else if (enemyUnitId == 1405011 || enemyUnitId == 1405021 || enemyUnitId == 1405031 || enemyUnitId == 1405041 || enemyUnitId == 1406011 || enemyUnitId == 1407011)
+                    {
+                        bool jaeheonAlive = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1407011);
+                        bool tanyaAlive = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1406011);
+                        bool tanyaLow = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1406011 && e.hp <= 160f);
+                        bool oswaldStaggered = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout() && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1405011 && e.IsBreakLifeZero());
+
+                        if (enemyUnitId == 1407011)
+                        {
+                            // Primary Wave 2 target (unless Tanya is already <=160 HP or Oswald is staggered right now).
+                            score += (tanyaLow ? 220f : 360f) + (enemy.hp <= 140f ? 200f : 0f) + (avgHpDmg >= estRemainingHp ? 180f : 0f);
+                        }
+                        else if (enemyUnitId == 1406011)
+                        {
+                            // Finish low-HP Tanya immediately, or focus Tanya right after Jae-heon dies; always contest her high-roll attacks.
+                            if (!jaeheonAlive || enemy.hp <= 160f)
+                                score += 380f + (enemy.hp <= 140f ? 200f : 0f) + (avgHpDmg >= estRemainingHp ? 180f : 0f);
+                            else
+                                score += (effectiveIsClash && effectiveWinRatio >= 0.45f) ? 200f : -80f;
+                        }
+                        else if (enemyUnitId == 1405011)
+                        {
+                            bool oswaldNearBreak = enemy.breakDetail != null && enemy.breakDetail.breakGauge > 0 && enemy.breakDetail.breakGauge <= 60;
+                            if (oswaldStaggered)
+                                score += 460f + avgHpDmg * 4.0f;
+                            else if (jaeheonAlive || tanyaAlive)
+                                score += effectiveIsClash ? 80f : -140f; // Don't waste unopposed hits on unstaggered Oswald while Jae-heon/Tanya live
+                            else
+                                score += oswaldNearBreak ? (280f + avgBpDmg * 3f) : 160f;
+                        }
+                        else if (enemyUnitId == 1405021 || enemyUnitId == 1405031)
+                        {
+                            if (jaeheonAlive || tanyaAlive)
+                                score += effectiveIsClash ? 70f : -130f; // Stop falling for Oswald's resummoned Circus taunt trap!
+                            else
+                                score += oswaldStaggered ? 40f : (300f + (avgHpDmg >= estRemainingHp ? 160f : 0f));
+                        }
+                        else if (enemyUnitId == 1405041)
+                        {
+                            if (jaeheonAlive || tanyaAlive)
+                                score += effectiveIsClash ? 50f : -150f;
+                            else
+                                score += oswaldStaggered ? 40f : (200f + (avgHpDmg >= estRemainingHp ? 140f : 0f));
+                        }
+                    }
+
+                    // Wave 3: Elena -> Pluto/Shades -> Argalia (PassiveAbility_1410012 clamps Argalia at 100 HP while Elena/Pluto live).
+                    else if (enemyUnitId == 1408011 || enemyUnitId == 1409011 || enemyUnitId == 1409021 || enemyUnitId == 1410011)
+                    {
+                        bool elenaAlive = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout()
+                            && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1408011);
+                        bool plutoAlive = enemies != null && enemies.Exists(e => e != null && !e.IsKnockout()
+                            && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1409011);
+                        bool elenaOrPlutoAlive = elenaAlive || plutoAlive;
+                        bool plutoHidden = plutoAlive && enemies.Exists(e => e != null && !e.IsKnockout()
+                            && (e.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1409011
+                            && !e.IsTargetable(ally));
+                        if (enemyUnitId == 1408011)
+                            score += 340f + (enemy.hp <= 150f ? 220f : 0f) + (avgHpDmg >= estRemainingHp ? 180f : 0f);
+                        else if (enemyUnitId == 1409011)
+                        {
+                            if (elenaAlive)
+                            {
+                                if (!effectiveIsClash && enemy.hp > 80f)
+                                    score -= 120f;
+                                else
+                                    score += 160f;
+                            }
+                            else
+                            {
+                                score += 360f + (enemy.hp <= 150f ? 240f : 0f) + (avgHpDmg >= estRemainingHp ? 180f : 0f);
+                            }
+                        }
+                        else if (enemyUnitId == 1409021)
+                            score += (!elenaAlive && plutoHidden) ? 240f : (elenaAlive && !effectiveIsClash ? -90f : 65f);
+                        else if (enemyUnitId == 1410011)
+                        {
+                            if (elenaOrPlutoAlive)
+                            {
+                                if (!effectiveIsClash)
+                                    score -= 220f;
+                                else if (effectiveWinRatio >= 0.50f)
+                                    score += 120f; // Contest Argalia Vibration/Resonance attacks so allies don't stagger
+                            }
+                            else
+                            {
+                                score += 420f + avgHpDmg * 4.0f;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -6421,6 +6908,15 @@ namespace RuinaCompanionBridge
                     mod += Math.Max(0, rawLight - estSpent);
                 }
             }
+            // Keter Realization — Silent Girl (210009): Residual Desire +10 Power enrage & Whispering Instincts +guiltCost Power.
+            if (HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_BlackHand_Attacked>(unit))
+                mod += 10f;
+            if (opponent != null && UnitHasPassive<PassiveAbility_1005551>(unit))
+            {
+                var gc = opponent.allyCardDetail?.GetAllDeck()?.Find(c => c != null && c.GetID() != null && c.GetID().id == 9910505);
+                if (gc != null && gc.GetCost() > 0)
+                    mod += gc.GetCost();
+            }
             if (unit.IsHalfPower() && mod > 0f)
                 mod *= 0.5f;
             return mod;
@@ -6437,6 +6933,16 @@ namespace RuinaCompanionBridge
         {
             if (unit == null || unit.IsNullifyPower())
                 return 0f;
+            // Keter Realization — Silent Girl (210009): Gaze buffs set ignorePower = true on both sides.
+            if (HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Attack>(unit)
+                || HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Attacked>(unit)
+                || HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Defense>(unit)
+                || (opponent != null && (HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Attack>(opponent)
+                    || HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Attacked>(opponent)
+                    || HasCustomBuf<BattleUnitBuf_KeterFinal_SilenceGirl_Gaze_Defense>(opponent))))
+            {
+                return 0f;
+            }
             float baseMod;
             if (d.Type == BehaviourType.Def || d.Type == BehaviourType.Standby && (d.Detail == BehaviourDetail.Guard || d.Detail == BehaviourDetail.Evasion))
             {

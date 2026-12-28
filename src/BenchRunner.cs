@@ -430,6 +430,24 @@ namespace RuinaCompanionBridge
                     _totalRounds++;
                 }
 
+                // 60004 (Distorted Ensemble) scripted finale: EnemyTeamStageManager_TwistedReverberationBand.OnRoundEndTheLast()
+                // sets specialBattleEnding=true ONLY when Argalia <= 1 HP with >= 1 player alive, then spawns immortal Roland (1410012)
+                // vs immortal Argalia (1410011) and calls Extinct() on all players (which loops at 8x speed). That IS a legitimate win.
+                if (_stageId == 60004
+                    && sc.EnemyStageManager is EnemyTeamStageManager_TwistedReverberationBand trb
+                    && trb.specialBattleEnding)
+                {
+                    if (!_lastWaveLogged)
+                    {
+                        _lastWaveLogged = true;
+                        AutoBattleLog.Write("[BENCH] 60004 specialBattleEnding=true (scripted Argalia<=1 HP Roland finale) -> WON");
+                        RecordResult("WON", 0);
+                        _resetAtRealtime = Time.realtimeSinceStartup + 0.6f;
+                        TransitionTo(State.ResetBetweenRuns);
+                    }
+                    return;
+                }
+
                 if (BattleObjectManager.instance != null)
                 {
                     var enemies = BattleObjectManager.instance.GetAliveList(Faction.Enemy);

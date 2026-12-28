@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.1.0 (2026-12-28)
+
+- **100% Endgame Conquest (`210009`, `60003`, `60004` + All 10 Realizations & Ensemble):**
+  - *Keter Realization — Silent Girl (`210009`)*: Exact `GetDiePowerMod`/`GetUnitContextPowerMod` modeling of `BlackHand_Attacked` (`+10 Power`), `PassiveAbility_1005551` (`+guiltCost Power`), and `Gaze` Power-Null (`ignorePower = true`), permanent *Purple Tear* Guard Stance (`609023`), *Heart of Aspiration* (`heart`) priority for *Angela*, hard veto against single-target attacks from *Guilt* holders into *Whispering Instincts*' `+guiltCost` counter-only pages (`#9910537`/`#9910538`), `Gaze` Power-Null clash exploitation, non-suicidal *Angela* protection (`< 70% HP`), enraged *Residual Desire* finish tiebreaker, post-*Residual Desire* *Remorse* focus, post-add / `Sin_Ready <= 2` *Guilt* (`9910505`) disposal, and Phase 3 `PassiveAbility_1005561` + *Cogito* (`9910021`) detection.
+  - *The Black Silence (`60003`)*: Fixed `Perception-blocking Mask` targeting (`slotCount - 1` instead of `slotCount = 1` so all non-lowest-speed dice remain clashable), banned *BigBadWolf_Change* (`bigbadwolf2`) self-disable on *Gebura*, banned *Dark Flame* (`freischutz3`) on *Yesod*, added same-turn *Dark/Ashen Bond* -> *Unstable Bond* pairing to break *Soul Link*, and focused non-healing *Roland* (`60007`) over regenerating *Angelica* (`60107`).
+  - *Distorted Reverberation Ensemble (`60004`)*: Fixed *IsDistortedEnsembleFight* / *IsPlutoFight* ID coverage across all 3 waves (`1401011`–`1410012`), banned *Dark Flame* (`freischutz3`) on *Yesod* and *waybackhome2* on *Chesed*, enforced Wave 1 focus (`Bremen -> Philip -> Eileen -> Greta` with one-sided *Greta* veto), Wave 2 focus (`Jae-heon -> Tanya -> Circus/Oswald`), Wave 3 focus (`Elena -> Pluto/Shades -> Argalia`), `LevelUpUI` stall recovery, and clean detection of the scripted `specialBattleEnding` finale.
+- **Version Sync (`1.1.0`):** Bumped `BridgeBehaviour.BridgeVersion` to `1.1.0` (matching `ruina-prescript` `v1.1.0`). No `0Harmony.dll` is required or bundled for normal gameplay.
+
 ## v1.0.0 (2026-12-26)
 
 - **Decomp-Verified Boss & Realization AI (Ch.1–Ch.7):**

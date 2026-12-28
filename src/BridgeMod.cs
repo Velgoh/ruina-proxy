@@ -209,7 +209,7 @@ namespace RuinaCompanionBridge
             }
         }
 
-        public const string BridgeVersion = "1.0.0";
+        public const string BridgeVersion = "1.1.0";
 
         private string DispatchOnMainThread(string line)
         {
