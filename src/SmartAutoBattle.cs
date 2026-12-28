@@ -834,6 +834,19 @@ namespace RuinaCompanionBridge
                         else if (HasScript(cand.Card.Script, "bossbird3")) score += 85;
                         else if (HasScript(cand.Card.Script, "smallbird2")) score += 75;
                     }
+                    else if (activeStageId == 210006)
+                    {
+                        // Keter Realization Heart of Aspiration: rush Pinocchio_Learn so Learn shatters Aspiration's 600 BP!
+                        if (string.Equals(cand.Card.Name, "Pinocchio_Learn", StringComparison.OrdinalIgnoreCase)
+                            || HasScript(cand.Card.Script, "pinocchio3"))
+                        {
+                            risk = 0;
+                            score += 420;
+                        }
+                        else if (HasScript(cand.Card.Script, "heart_rush")) score -= 400;
+                        else if (HasScript(cand.Card.Script, "pinocchio2")) score -= 200;
+                        else if (HasScript(cand.Card.Script, "bloodbath")) score += 190;
+                    }
                     else if (activeStageId == 210009)
                     {
                         // Keter Realization Silent Girl: avoid self-kill heart_rush and cost-RNG pinocchio2.
@@ -1313,6 +1326,7 @@ namespace RuinaCompanionBridge
             public bool HokmaWhiteNightWeak;
             public bool IsOzmaFight;
             public bool IsPlutoFight;
+            public bool IsBlueStarFight;
             public bool IsEileenFight;
             public bool IsJaeheonFight;
             public bool IsElenaFight;
@@ -1906,11 +1920,19 @@ namespace RuinaCompanionBridge
                     }
                     else if (activeStageId == 207005)
                     {
-                        desiredStanceCard = bossCtx.IsWizardFight ? 0 : 609020; // Never switch during False Throne
+                        desiredStanceCard = bossCtx.IsWizardFight ? 0 : (bossCtx.IsWayBackHomeFight ? 609023 : 609020); // Guard on WayBackHome (prevents Chesed stagger before R8 counter), never switch during False Throne
                     }
                     else if (activeStageId == 206005)
                     {
                         desiredStanceCard = (ally.MaxHp > 0 && ally.hp < ally.MaxHp * 0.45f) ? 609023 : 609020;
+                    }
+                    else if (activeStageId == 50014)
+                    {
+                        desiredStanceCard = 609020; // Slash Stance offense on Distorted Yan
+                    }
+                    else if (activeStageId == 209003 || activeStageId == 70007 || activeStageId == 210006)
+                    {
+                        desiredStanceCard = 609023; // Guard Stance: Block-Stagger/survivability on Blue Star, Jae-heon, Heart of Aspiration
                     }
                     else if (activeStageId == 70003)
                     {
@@ -2632,7 +2654,10 @@ namespace RuinaCompanionBridge
                 else if (bestEnemyIdx >= 0 && bestExpectedHpDmg > 0f)
                 {
                     queuedDmg.TryGetValue(bestEnemyIdx, out float curQ);
-                    queuedDmg[bestEnemyIdx] = curQ + bestExpectedHpDmg;
+                    float qAdd = bestExpectedHpDmg;
+                    if (bossCtx.IsGeburaFinalRedHood && (bestTarget.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9060512)
+                        qAdd *= 1.45f;
+                    queuedDmg[bestEnemyIdx] = curQ + qAdd;
                 }
 
                 logMoves.Add(
@@ -2903,6 +2928,7 @@ namespace RuinaCompanionBridge
                 IsPunishingBirdFight = activeStageId == 208002,
                 IsJudgementBirdFight = activeStageId == 208003,
                 IsWayBackHomeFight = activeStageId == 207003,
+                IsBlueStarFight = activeStageId == 209003,
                 IsXiaoFight = activeStageId == 50013,
                 IsYanFight = activeStageId == 50014,
                 IsPurpleTearFight = activeStageId == 50012,
@@ -2967,6 +2993,8 @@ namespace RuinaCompanionBridge
                             }
                             else if (p is PassiveAbility_703011 || p is PassiveAbility_703021 || p is PassiveAbility_703031)
                                 ctx.IsWayBackHomeFight = true;
+                            else if (p is PassiveAbility_903011 || p is PassiveAbility_903021)
+                                ctx.IsBlueStarFight = true;
                             else if (p is PassiveAbility_150036 || p is PassiveAbility_150038 || p is PassiveAbility_150238)
                                 ctx.IsXiaoFight = true;
                             else if (p is PassiveAbility_150051)
@@ -4201,13 +4229,37 @@ namespace RuinaCompanionBridge
                         int wolfIdx = enemies != null ? enemies.IndexOf(enemy) : -1;
                         if (wolfIdx >= 0 && queuedDmg != null && queuedDmg.TryGetValue(wolfIdx, out float qwd))
                             queuedWolfDmg = qwd;
-                        float wolfAfter = enemy.hp - queuedWolfDmg * 1.35f - wolfDot;
+                        float wolfAfter = enemy.hp - queuedWolfDmg - wolfDot;
+                        bool scarAttackingWolf = false;
+                        if (enemies != null && threats != null)
+                        {
+                            for (int ti = 0; ti < threats.Count; ti++)
+                            {
+                                var tr = threats[ti];
+                                int srcEid = tr?.Enemy?.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                                if (srcEid == 9060511)
+                                {
+                                    int tcid = tr?.CardData?.card?.GetID()?.id ?? 0;
+                                    int tgtEid = tr?.TargetAlly?.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                                    if (tgtEid == 9060512 || tcid == 9906105 || tcid == 9906106)
+                                    {
+                                        scarAttackingWolf = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (scarAttackingWolf)
+                            wolfAfter -= 45f;
                         bool targetsScar = effectiveIsClash && (threat?.TargetAlly?.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9060511;
-                        bool wouldKillWolf = wolfAfter <= 55f || (wolfAfter - avgHpDmg * 1.35f) <= 35f || enemy.hp <= 55f;
+                        bool isHighBurstCard = cardXmlId == 607022 || cardXmlId == 607007 || avgHpDmg >= 25f;
+                        if (isHighBurstCard && atkCount > 0 && (wolfAfter <= 120f || enemy.hp <= 165f))
+                            return HardVetoScore;
+                        bool wouldKillWolf = wolfAfter <= 65f || (wolfAfter - avgHpDmg * 1.45f) <= 40f || enemy.hp <= 65f;
                         if (wouldKillWolf)
                         {
                             // Keep Crimson Scar alive by allowing pure defense or non-lethal redirects when Wolf targets her.
-                            if (atkCount > 0 && !(targetsScar && avgHpDmg * 1.25f < enemy.hp - 25f))
+                            if (atkCount > 0 && !(targetsScar && (wolfAfter - avgHpDmg * 1.45f) > 45f))
                                 return HardVetoScore;
                             if (targetsScar)
                                 score += atkCount == 0 ? 220f : 150f;
@@ -4356,18 +4408,28 @@ namespace RuinaCompanionBridge
                     if (enemyUnitId == 9070301 || enemyUnitId == 9070533 || UnitHasPassive<PassiveAbility_703011>(enemy))
                         return HardVetoScore;
                     bool wbhSlotAlreadyIntercepted = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                    bool wayBackHomeSetupTurn = IncomingMassHasCard(incomingMassList, 9907311) || IncomingMassHasCard(incomingMassList, 970321);
                     if (enemyUnitId == 9070303 || enemyUnitId == 9070532 || UnitHasPassive<PassiveAbility_703031>(enemy))
                     {
                         bool catImmune = enemy.GetResistHP(BehaviourDetail.Slash) == AtkResist.Immune
                             && enemy.GetResistBP(BehaviourDetail.Slash) == AtkResist.Immune;
-                        if (wayBackHomeChargingHome && effectiveIsClash && !wbhSlotAlreadyIntercepted && threat?.TargetAlly != null
-                            && HasCustomBuf<BattleUnitBuf_WayBackHome_Target>(threat.TargetAlly)
-                            && effectiveWinRatio >= 0.40f)
+                        bool allyIsMarked = IsWayBackHomeTarget(ally);
+                        bool targetIsMarked = threat?.TargetAlly != null && IsWayBackHomeTarget(threat.TargetAlly);
+                        int allyBp = ally.breakDetail != null ? ally.breakDetail.breakGauge : 0;
+                        int targetBp = threat?.TargetAlly?.breakDetail != null ? threat.TargetAlly.breakDetail.breakGauge : 999;
+                        if ((wayBackHomeChargingHome || wayBackHomeSetupTurn) && effectiveIsClash && threat?.TargetAlly != null)
                         {
-                            bool lowBpMarked = threat.TargetAlly.breakDetail != null && threat.TargetAlly.breakDetail.breakGauge <= 25;
-                            if (threat.TargetAlly != ally || lowBpMarked)
+                            if (allyIsMarked && allyBp <= 35 && (threat.TargetAlly != ally || effectiveWinRatio < 0.65f))
+                                return HardVetoScore; // Marked low-BP ally must never stagger on Scaredy Cat during setup or charging turns
+                            if (allyIsMarked && threat.TargetAlly != ally && allyBp < targetBp)
+                                return HardVetoScore;
+                            if (!wbhSlotAlreadyIntercepted && targetIsMarked)
                             {
-                                score += 380f + (lowBpMarked ? 140f : 0f); // Keep marked targets unstaggered before 9907312 resolves
+                                bool lowBpMarked = targetBp <= 25;
+                                if (!allyIsMarked && allyBp >= 20)
+                                    score += 380f + (lowBpMarked ? 140f : 0f); // Unmarked healthy ally intercepts safely
+                                else if (allyIsMarked && threat.TargetAlly == ally && lowBpMarked && effectiveWinRatio >= 0.65f)
+                                    score += 320f; // Marked ally defends itself only with strong clash
                             }
                         }
                         if (catImmune)
@@ -5469,21 +5531,91 @@ namespace RuinaCompanionBridge
                         score += 45f + avgHpDmg * 0.5f;
                 }
 
+                if (bossCtx.IsBlueStarFight)
+                {
+                    if (UnitHasPassive<PassiveAbility_903011>(enemy))
+                        return HardVetoScore; // Shrine to the Blue Star is HP/BP immune; only staggered unit deaths damage it.
+                    bool hasUnstaggeredWorshipper = false;
+                    if (enemies != null)
+                    {
+                        for (int bsi = 0; bsi < enemies.Count; bsi++)
+                        {
+                            var bse = enemies[bsi];
+                            if (bse != null && !bse.IsKnockout() && !UnitHasPassive<PassiveAbility_903011>(bse) && !bse.IsBreakLifeZero())
+                            {
+                                hasUnstaggeredWorshipper = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (enemy.IsBreakLifeZero() && !effectiveIsClash && hasUnstaggeredWorshipper)
+                        return HardVetoScore; // Staggered Worshippers are auto-consumed at round end; don't waste attacks on them.
+                    int allyMaxBp = ally.breakDetail != null ? Math.Max(1, ally.breakDetail.GetDefaultBreakGauge()) : 1;
+                    int allyCurBp = ally.breakDetail != null ? ally.breakDetail.breakGauge : 0;
+                    float allyBpRatio = (float)allyCurBp / allyMaxBp;
+                    bool allyLowBp = allyCurBp <= 25 || allyBpRatio <= 0.40f;
+                    if (effectiveIsClash && enemyCardId == 990325)
+                        score += 260f + effectiveWinRatio * 200f; // Stop suicide bomb (#990325) so it doesn't waste a stagger-suck counter
+                    if (IncomingMassHasCard(incomingMassList, 990311) && isMass)
+                        score += 90f; // Survive Sound of a Star (#990311) Mass-Summation
+                    if (effectiveIsClash && allyLowBp && effectiveWinRatio < 0.55f)
+                        score -= 220f; // Never let a low-BP ally take a losing clash (stagger = instant death at round end)
+                    if (effectiveIsClash && !allyLowBp && threat?.TargetAlly != null && threat.TargetAlly != ally)
+                    {
+                        int tgtMaxBp = threat.TargetAlly.breakDetail != null ? Math.Max(1, threat.TargetAlly.breakDetail.GetDefaultBreakGauge()) : 1;
+                        int tgtCurBp = threat.TargetAlly.breakDetail != null ? threat.TargetAlly.breakDetail.breakGauge : 0;
+                        if (tgtCurBp <= 25 || (float)tgtCurBp / tgtMaxBp <= 0.40f)
+                            score += (HasCustomBuf<BattleUnitBuf_purpleDefense>(ally) ? 260f : 200f) + effectiveWinRatio * 90f;
+                    }
+                    if (!enemy.IsBreakLifeZero())
+                    {
+                        int eMaxBp = enemy.breakDetail != null ? Math.Max(1, enemy.breakDetail.GetDefaultBreakGauge()) : 1;
+                        int eCurBp = enemy.breakDetail != null ? enemy.breakDetail.breakGauge : eMaxBp;
+                        float eBpRatio = (float)eCurBp / eMaxBp;
+                        score += avgBpDmg * 5f + (1f - eBpRatio) * 80f;
+                        if (eCurBp <= avgBpDmg + 8f && (!effectiveIsClash || effectiveWinRatio >= 0.45f))
+                            score += 180f; // Finish staggering Worshipper (heals all allies' BP 25% + damages other Worshippers 15% BP)
+                    }
+                }
+
                 if (bossCtx.IsYanFight)
                 {
-                    if (effectiveIsClash && (enemyCardId == 611031 || enemyCardId == 611033 || enemyCardId == 611034 || enemyCardId == 611036))
-                        score += effectiveWinRatio >= 0.55f ? 45f : -15f;
+                    if (cardXmlId == 607008)
+                        score += 450f; // Manifest Red Mist E.G.O. ASAP
+                    if (effectiveIsClash && (enemyCardId == 611034 || enemyCardId == 611036))
+                        score += effectiveWinRatio >= 0.50f ? 140f : -10f; // Disrupt Repair / Repair All
+                    else if (effectiveIsClash && (enemyCardId == 611031 || enemyCardId == 611033))
+                        score += effectiveWinRatio >= 0.55f ? 55f : -15f;
+                    bool handsActive = false;
+                    if (enemies != null)
+                    {
+                        for (int yi = 0; yi < enemies.Count; yi++)
+                        {
+                            var ye = enemies[yi];
+                            if (ye != null && !ye.IsKnockout()
+                                && (UnitHasPassive<PassiveAbility_150039>(ye) || UnitHasPassive<PassiveAbility_150139>(ye))
+                                && !ye.IsBreakLifeZero() && ye.hp > 35f)
+                            {
+                                handsActive = true;
+                                break;
+                            }
+                        }
+                    }
                     bool isHand = UnitHasPassive<PassiveAbility_150039>(enemy) || UnitHasPassive<PassiveAbility_150139>(enemy);
                     if (isHand)
                     {
-                        if (enemy.hp <= 30f || enemy.IsBreakLifeZero())
-                            score -= 80f; // Immortal hands auto-stun at <= 30 HP; don't waste actions on them.
-                        else if (!alreadyDoomed && enemy.hp > 45f)
-                            score += 22f;
+                        if (enemy.hp <= 35f || enemy.IsBreakLifeZero())
+                            score -= 140f; // Immortal hands auto-stun at <= 30 HP; don't waste actions on them.
+                        else if (!alreadyDoomed)
+                        {
+                            score += 95f + avgHpDmg * 2.5f;
+                            if (effectiveIsClash && (enemyCardId == 611021 || enemyCardId == 611022 || enemyCardId == 611023) && effectiveWinRatio >= 0.45f)
+                                score += 130f + effectiveWinRatio * 60f; // Clash Giant Fist / Compress / Flurry of Fists!
+                        }
                     }
                     else if (UnitHasPassive<PassiveAbility_150051>(enemy) && !alreadyDoomed)
                     {
-                        score += 65f + avgHpDmg * 2.0f;
+                        score += handsActive ? (45f + avgHpDmg * 1.5f) : (220f + avgHpDmg * 4.5f);
                     }
                 }
 
@@ -5497,13 +5629,13 @@ namespace RuinaCompanionBridge
                         {
                             var b = allyBufs[bi];
                             if (b is BattleUnitBuf_Pluto_Contracted_1 && cost == b.stack)
-                                score -= 250f; // Liberty: playing forbidden cost deals 25% MaxHp
+                                score -= 500f; // Liberty: playing forbidden cost deals 25% MaxHp
                             else if (b is BattleUnitBuf_Pluto_Contracted_2 && cost == b.stack)
                                 score += 38f;  // Amplification: +3 Power on matching cost
                             else if (b is BattleUnitBuf_Pluto_Contracted_3)
                                 score += effectiveIsClash ? 30f : (!isMass ? -85f : 0f); // Swiftness: penalize one-sided
                             else if (b is BattleUnitBuf_Pluto_Contracted_4 && (spec == null || spec.Ranged != CardRange.Instance) && CountAttackDice(dice) > 1)
-                                score -= 260f; // Might: >1 Attack die causes instant round-end Stagger
+                                score -= 500f; // Might: >1 Attack die causes instant round-end Stagger
                             else if (b is BattleUnitBuf_Pluto_Contracted_5)
                             {
                                 int remLight = Math.Max(0, simLight - cost);
@@ -5511,7 +5643,11 @@ namespace RuinaCompanionBridge
                             }
                         }
                     }
-                    if (enemyUnitId == 1309021 && !alreadyDoomed)
+                    if (enemyUnitId == 1309011 && !HasCustomBuf<BattleUnitBuf_Pluto_Barrier>(enemy) && enemy.hp <= 200f && !alreadyDoomed)
+                        score += 320f + avgHpDmg * 7f; // Focus-kill unshielded Pluto instead of fighting respawning Shades
+                    else if (enemyUnitId == 1309011 && enemy.hp <= 110f && !alreadyDoomed)
+                        score += 280f + avgHpDmg * 6f;
+                    else if (enemyUnitId == 1309021 && !alreadyDoomed)
                         score += 48f; // Shadow clones / barrier links before Pluto
                     else if (HasCustomBuf<BattleUnitBuf_Pluto_Barrier>(enemy) && !alreadyDoomed)
                         score += 32f;
@@ -5519,12 +5655,13 @@ namespace RuinaCompanionBridge
 
                 if (bossCtx.IsEileenFight && !alreadyDoomed)
                 {
-                    // Focus Gear Worshippers while Eileen is shielded, then burst Eileen.
+                    // Focus Gear Worshippers while Eileen is shielded, then burst Eileen hard when low BP or staggered.
                     bool isEileen = UnitHasPassive<PassiveAbility_1302013>(enemy);
+                    int eBp = enemy.breakDetail != null ? enemy.breakDetail.breakGauge : 999;
                     if (!isEileen)
-                        score += 35f;
-                    else if (enemy.IsBreakLifeZero())
-                        score += 65f;
+                        score += enemy.hp <= 55f ? 85f : 35f;
+                    else if (enemy.IsBreakLifeZero() || eBp <= 150)
+                        score += 260f + avgHpDmg * 6f;
                 }
 
                 if (bossCtx.IsGretaFight)
@@ -5655,18 +5792,19 @@ namespace RuinaCompanionBridge
                 {
                     bool puppetImmortal = GetStack(enemy, KeywordBuf.JaeheonPuppetThread) > 0 && enemy.hp <= 25f;
                     BattleUnitModel jaeheonUnit = null;
+                    bool angelicaAlive = false;
                     if (enemies != null)
                     {
                         for (int ji = 0; ji < enemies.Count; ji++)
                         {
-                            if ((enemies[ji]?.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 1307011 && !enemies[ji].IsKnockout())
-                            {
-                                jaeheonUnit = enemies[ji];
-                                break;
-                            }
+                            var je = enemies[ji];
+                            if (je == null || je.IsKnockout()) continue;
+                            int jeid = je.UnitData?.unitData?.EnemyUnitId?.id ?? 0;
+                            if (jeid == 1307011) jaeheonUnit = je;
+                            else if (jeid == 1307051 && !(GetStack(je, KeywordBuf.JaeheonPuppetThread) > 0 && je.hp <= 25f)) angelicaAlive = true;
                         }
                     }
-                    bool finishJaeheon = jaeheonUnit != null && jaeheonUnit.hp <= 150f;
+                    bool finishJaeheon = jaeheonUnit != null && jaeheonUnit.hp <= 120f;
                     if (puppetImmortal && !effectiveIsClash)
                         score -= 140f;
                     else if (enemyUnitId == 1307051)
@@ -5674,10 +5812,10 @@ namespace RuinaCompanionBridge
                         if (effectiveIsClash && effectiveWinRatio <= 0.05f && finishJaeheon)
                             score -= 90f;
                         else if (!puppetImmortal && !finishJaeheon)
-                            score += 45f;
+                            score += 220f + avgHpDmg * 4f; // Nuke Puppet Angelica first (removes biggest threat & Jae-heon's Protection)
                     }
                     else if (enemyUnitId == 1307011)
-                        score += finishJaeheon ? (160f + avgHpDmg * 3f) : 90f;
+                        score += finishJaeheon ? (260f + avgHpDmg * 4f) : (angelicaAlive ? 35f : 110f);
                 }
 
                 if (bossCtx.IsElenaFight)
@@ -5730,18 +5868,31 @@ namespace RuinaCompanionBridge
                             }
                         }
                     }
+                    bool isLearnCard = string.Equals(card.GetName(), "Learn", StringComparison.OrdinalIgnoreCase);
+                    if (isLearnCard)
+                    {
+                        if (enemyUnitId == 9100521 && effectiveIsClash && enemyCardId == 9910201)
+                            return 1500f; // Proven LoR counter: Learn into Aspiration's Pulsation block-counter shatters 600 BP!
+                        if (enemyUnitId == 9100521)
+                            score += 450f;
+                        else
+                            score -= 220f;
+                    }
+                    bool heartActionTurn = IncomingMassHasCard(incomingMassList, 9910204);
                     if (isMass && aliveLungs >= 3)
                         score += 120f; // Soften all 4 Lungs evenly instead of leaving 2 alive with FerventBeats.
                     if (enemyUnitId == 9100522 && !enemy.IsBreakLifeZero())
                     {
                         bool isBestLung = enemy == bestLung;
                         // PassiveAbility_1005221 gives surviving Lungs FerventBeats (+4 Str/End/Prot) when aliveLungs <= 2.
-                        float lungUrgency = aliveLungs <= 2 ? 220f : 140f;
-                        score += (isBestLung ? lungUrgency : (aliveLungs <= 2 ? 120f : 40f)) + avgHpDmg * 2f;
+                        if (aliveLungs <= 2 && cardXmlId == 506004 && effectiveIsClash && effectiveWinRatio < 0.45f)
+                            score -= 260f; // Avoid suiciding Overcharge into FerventBeats Lungs
+                        float lungUrgency = heartActionTurn ? 40f : (aliveLungs <= 2 ? 220f : 140f);
+                        score += (isBestLung ? lungUrgency : (heartActionTurn ? 10f : (aliveLungs <= 2 ? 120f : 40f))) + avgHpDmg * 2f;
                     }
-                    else if (enemyUnitId == 9100521 && effectiveIsClash && (enemyCardId == 9910204 || enemyCardId == 9910203))
+                    else if (enemyUnitId == 9100521 && effectiveIsClash && (enemyCardId == 9910204 || enemyCardId == 9910203 || enemyCardId == 9910202))
                     {
-                        score += 110f + effectiveWinRatio * 90f;
+                        score += (heartActionTurn ? 220f : 110f) + effectiveWinRatio * 120f;
                     }
                 }
 
@@ -6820,6 +6971,23 @@ namespace RuinaCompanionBridge
         private static bool CardNullifiesPower(BattleDiceCardModel card)
         {
             return HasScriptToken(card, "nullifyPower", "disablePower");
+        }
+
+        private static bool IsWayBackHomeTarget(BattleUnitModel unit)
+        {
+            if (unit == null) return false;
+            if (HasCustomBuf<BattleUnitBuf_WayBackHome_Target>(unit)) return true;
+            var bufs = unit.bufListDetail?.GetActivatedBufList();
+            if (bufs == null) return false;
+            for (int i = 0; i < bufs.Count; i++)
+            {
+                var b = bufs[i];
+                if (b == null) continue;
+                string tname = b.GetType().Name;
+                if (tname.IndexOf("WayBackHome_Target", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
         }
 
         private static bool HasCustomBuf<T>(BattleUnitModel unit) where T : BattleUnitBuf
