@@ -2636,6 +2636,21 @@ namespace RuinaCompanionBridge
                                             if (gfEid == 9060512 && enemy.hp <= 45f && gfAtk > 0 && !isClash)
                                                 continue;
                                         }
+                                        if (activeStageId == 206001 && redUnit != null && wolfUnit != null && !wolfUnit.IsKnockout() && !redPermanentRage)
+                                        {
+                                            int lrAtk = CountAttackDice(card.GetBehaviourList());
+                                            if (isMass)
+                                                continue;
+                                            if (enemy == redUnit && (!isClash || thr?.TargetAlly == null || thr.TargetAlly.faction != Faction.Player))
+                                            {
+                                                FindIncomingMassThreats(threats, ally, sIdx, incomingMassBuffer);
+                                                if (!(incomingMassBuffer.Count > 0 && redUnit.hp >= 75f && lrAtk <= 1))
+                                                    continue;
+                                            }
+                                            bool wolfFragile = enemy.hp <= 55f;
+                                            if (enemy == wolfUnit && lrAtk > 0 && wolfFragile)
+                                                continue;
+                                        }
                                         if (bossCtx.IsBinahFinalFight && (enemy.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9080521)
                                         {
                                             int eCard = thr?.CardData?.card?.GetID()?.id ?? 0;
@@ -2725,6 +2740,14 @@ namespace RuinaCompanionBridge
                     float qAdd = bestExpectedHpDmg;
                     if (bossCtx.IsGeburaFinalRedHood && (bestTarget.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9060512)
                         qAdd *= 1.45f;
+                    if (activeStageId == 206001 && wolfUnit != null && bestTarget == wolfUnit)
+                    {
+                        float unoppEst = EstimateUnopposedDamage(bestState.Ally, bestCard.GetBehaviourList(), bestTarget).hpDmg;
+                        bool wolfStagNow = bestTarget.IsBreakLifeZero();
+                        qAdd = bestIsClash && !wolfStagNow
+                            ? Math.Max(qAdd, unoppEst * 0.55f)
+                            : Math.Max(qAdd * 1.15f, unoppEst * (wolfStagNow ? 1.65f : 1.05f));
+                    }
                     queuedDmg[bestEnemyIdx] = curQ + qAdd;
                 }
 
@@ -3869,23 +3892,76 @@ namespace RuinaCompanionBridge
             bool redHuntActive = redUnit != null && wolfUnit != null && !wolfUnit.IsKnockout() && !redPermanentRage;
             if (redHuntActive)
             {
+                bool wolf206HandOffZone = false;
+                bool wolf206AlreadyStag = false;
+                bool wolf206ImmStag = false;
+                bool wolf206StagOrImm = false;
+                int wolf206Dot = 0;
+                float wolf206PriorQ = 0f;
+                float red206EstWolfDmg = 0f;
+                int red206MinWolfSpeed = 999;
+                float wolf206SafeAfterRed = 999f;
+                if (bossCtx != null && bossCtx.ActiveStageId == 206001)
+                {
+                    wolf206Dot = GetStack(wolfUnit, KeywordBuf.Burn) + GetStack(wolfUnit, KeywordBuf.Bleeding);
+                    wolf206AlreadyStag = wolfUnit.IsBreakLifeZero();
+                    wolf206ImmStag = !wolf206AlreadyStag && wolfUnit.breakDetail != null && wolfUnit.breakDetail.breakGauge <= 35;
+                    wolf206StagOrImm = wolf206AlreadyStag || wolf206ImmStag;
+                    if (redUnit.cardSlotDetail?.cardAry != null)
+                    {
+                        var rAry = redUnit.cardSlotDetail.cardAry;
+                        for (int ri = 0; ri < rAry.Count; ri++)
+                        {
+                            var rAct = rAry[ri];
+                            if (rAct?.card == null) continue;
+                            int rCid = rAct.card.GetID()?.id ?? 0;
+                            var rSp = rAct.card.GetSpec();
+                            bool rMassHitsWolf = rCid == 901804
+                                || (rSp != null && (rSp.Ranged == CardRange.FarArea || rSp.Ranged == CardRange.FarAreaEach) && rCid != 901805);
+                            if (rAct.target == wolfUnit || rMassHitsWolf)
+                            {
+                                red206EstWolfDmg += (rMassHitsWolf ? 18f : 22f) * (wolf206AlreadyStag ? 1.8f : 1.0f);
+                                int rSpd = (redUnit.speedDiceResult != null && ri < redUnit.speedDiceResult.Count && redUnit.speedDiceResult[ri] != null)
+                                    ? redUnit.speedDiceResult[ri].value
+                                    : 1;
+                                if (rSpd < red206MinWolfSpeed)
+                                    red206MinWolfSpeed = rSpd;
+                            }
+                        }
+                    }
+                    int wolfIdx206 = enemies != null ? enemies.IndexOf(wolfUnit) : -1;
+                    if (wolfIdx206 >= 0 && queuedDmg != null && queuedDmg.TryGetValue(wolfIdx206, out float wq206))
+                        wolf206PriorQ = wq206;
+                    wolf206SafeAfterRed = wolfUnit.hp - wolf206Dot - wolf206PriorQ - red206EstWolfDmg;
+                    wolf206HandOffZone = wolfUnit.hp <= 58f || wolf206SafeAfterRed <= 35f;
+                }
                 if (isMass)
                 {
                     return HardVetoScore;
                 }
                 else if (enemy == redUnit)
                 {
-                    if (!effectiveIsClash)
-                        return HardVetoScore;
-                    if (threat == null || threat.TargetAlly == null || threat.TargetAlly.faction != Faction.Player)
-                        return HardVetoScore;
-                    score -= avgHpDmg * 1.5f + 15f;
-                    if (dice != null)
+                    bool safeMassDumpOnRed = bossCtx != null && bossCtx.ActiveStageId == 206001
+                        && !effectiveIsClash && hasIncomingMass && wolf206HandOffZone
+                        && redUnit.hp >= 75f && CountAttackDice(dice) <= 1 && avgHpDmg <= 5.5f;
+                    if (safeMassDumpOnRed)
                     {
-                        for (int di = 0; di < dice.Count; di++)
+                        score += 20f - avgHpDmg * 2f;
+                    }
+                    else
+                    {
+                        if (!effectiveIsClash)
+                            return HardVetoScore;
+                        if (threat == null || threat.TargetAlly == null || threat.TargetAlly.faction != Faction.Player)
+                            return HardVetoScore;
+                        score -= avgHpDmg * 1.5f + 15f;
+                        if (dice != null)
                         {
-                            if (dice[di].Type == BehaviourType.Def)
-                                score += 6f;
+                            for (int di = 0; di < dice.Count; di++)
+                            {
+                                if (dice[di].Type == BehaviourType.Def)
+                                    score += 6f;
+                            }
                         }
                     }
                 }
@@ -3893,56 +3969,82 @@ namespace RuinaCompanionBridge
                 {
                     if (bossCtx != null && bossCtx.ActiveStageId == 206001)
                     {
-                        int wolfDot = GetStack(wolfUnit, KeywordBuf.Burn) + GetStack(wolfUnit, KeywordBuf.Bleeding);
-                        float redQueuedOnWolf = 0f;
-                        if (redUnit != null && redUnit.cardSlotDetail?.cardAry != null)
+                        float unoppWolfDmg = EstimateUnopposedDamage(ally, dice, wolfUnit).hpDmg * (wolf206ImmStag ? 1.5f : 1.1f);
+                        float thisPessDmg = Math.Max(avgHpDmg * 1.15f, unoppWolfDmg * (effectiveIsClash && !wolf206StagOrImm ? 0.6f : 0.95f));
+                        float wolfRemAfterAll = wolf206SafeAfterRed - thisPessDmg;
+                        bool hardNoAttackOnWolf = wolfUnit.hp <= 58f || wolfRemAfterAll <= 20f;
+                        bool stopFreeHitOnWolf = hardNoAttackOnWolf || wolfUnit.hp <= 90f || wolfRemAfterAll <= 45f || (wolf206AlreadyStag && wolfUnit.hp <= 115f);
+                        bool hasAtk = CountAttackDice(dice) > 0 || avgHpDmg > 0f;
+
+                        if (hasAtk && (hardNoAttackOnWolf || (!effectiveIsClash && stopFreeHitOnWolf)))
                         {
-                            var rAry = redUnit.cardSlotDetail.cardAry;
-                            for (int ri = 0; ri < rAry.Count; ri++)
-                            {
-                                if (rAry[ri]?.target == wolfUnit)
-                                    redQueuedOnWolf += 28f;
-                            }
+                            return HardVetoScore;
                         }
-                        bool wolfStaggered = wolfUnit.IsBreakLifeZero();
-                        float safeRem = estRemainingHp - wolfDot;
-                        bool wolfInExecuteZone = (wolfStaggered && safeRem <= 145f)
-                            || safeRem <= 75f
-                            || (avgHpDmg > 0f && (safeRem - avgHpDmg) <= 50f)
-                            || (redQueuedOnWolf > 0f && (safeRem - redQueuedOnWolf - avgHpDmg) <= 35f);
-                        if (wolfInExecuteZone)
+                        if (!hasAtk && wolfUnit.hp <= 58f)
                         {
-                            bool wolfTargetingAlly = threat != null && threat.TargetAlly != null && threat.TargetAlly.faction == Faction.Player;
-                            if (CountAttackDice(dice) > 0 || avgHpDmg > 0f)
-                            {
-                                if (!effectiveIsClash || !wolfTargetingAlly || avgHpDmg >= Math.Max(1f, safeRem - 35f))
-                                    return HardVetoScore;
-                            }
+                            score += 18f;
+                        }
+                        else if (wolf206HandOffZone || (!effectiveIsClash && stopFreeHitOnWolf))
+                        {
+                            if (!hasAtk)
+                                score += 18f;
                             else
                             {
-                                score += 10f;
+                                // Only reachable for effectiveIsClash when wolfUnit.hp > 58f and wolfRemAfterAll > 20f
+                                bool wolfThreatensRedOrAlly = threat != null
+                                    && (threat.TargetAlly == redUnit || (threat.TargetAlly != null && threat.TargetAlly.faction == Faction.Player));
+                                bool wolfSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                                if (wolfThreatensRedOrAlly && !wolfSlotTaken && !wolf206AlreadyStag)
+                                {
+                                    if (threat.WolfGainsStrengthOnClashWin && effectiveWinRatio < 0.58f)
+                                        score -= 140f;
+                                    else if (threat.WolfHealsOnHit)
+                                        score += 145f + effectiveWinRatio * 45f - thisPessDmg;
+                                    else if (effectiveWinRatio >= 0.42f)
+                                        score += 115f + effectiveWinRatio * 40f - thisPessDmg * 1.2f;
+                                    else
+                                        return HardVetoScore;
+                                }
+                                else if (hasIncomingMass && !stopFreeHitOnWolf)
+                                {
+                                    score += 45f;
+                                }
+                                else
+                                {
+                                    return HardVetoScore;
+                                }
                             }
                         }
                         else
                         {
                             if (HasBleedOrBurnSignal(card))
-                                score -= 140f;
+                                score -= 180f;
+                            bool wolfSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
                             score += 28f;
-                            if (!wolfStaggered)
-                                score += (!effectiveIsClash ? 45f + avgBpDmg * 2.0f : 14f);
-                            if (effectiveIsClash && threat != null)
+                            if (effectiveIsClash && threat != null && !wolfSlotTaken)
                             {
-                                if (threat.WolfHealsOnHit && effectiveWinRatio >= 0.55f)
-                                    score += 40f;
-                                if (threat.WolfGainsStrengthOnClashWin && effectiveWinRatio < 0.65f)
-                                    score -= 140f; // Never feed Wolf Strength:7 via weak clashes
-                                if (threat.TargetAlly == redUnit && !threat.WolfHealsOnHit)
+                                if (threat.WolfGainsStrengthOnClashWin)
                                 {
-                                    if (redUnit != null && redUnit.hp <= 115f && effectiveWinRatio >= 0.50f)
-                                        score += 95f; // Protect low-HP Little Red from Wolf attacks
-                                    else if (effectiveWinRatio < 0.72f)
-                                        score -= 60f;
+                                    if (effectiveWinRatio >= 0.60f)
+                                        score += 110f + effectiveWinRatio * 45f;
+                                    else
+                                        score -= 140f; // Never feed Wolf Strength:7 via weak clashes
                                 }
+                                else if (threat.TargetAlly == redUnit)
+                                {
+                                    if (effectiveWinRatio >= 0.42f)
+                                        score += ((redUnit.hp <= 155f || threat.WolfHealsOnHit) ? 170f : 130f) + effectiveWinRatio * 45f;
+                                    else
+                                        score -= 30f;
+                                }
+                                else if (threat.WolfHealsOnHit && effectiveWinRatio >= 0.50f)
+                                {
+                                    score += 115f;
+                                }
+                            }
+                            else if (!effectiveIsClash && !wolf206AlreadyStag)
+                            {
+                                score += 18f + avgBpDmg * 1.2f;
                             }
                         }
                     }
@@ -3979,6 +4081,11 @@ namespace RuinaCompanionBridge
                     && (IncomingMassHasCard(incomingMassList, 901809) || IncomingMassHasCard(incomingMassList, 901804)))
                 {
                     score += GetCardDiceSum(ally, dice) * 6.0f; // Answer ALL(SUM) Howl / Strike Without Hesitation
+                }
+                else if (bossCtx != null && bossCtx.ActiveStageId == 206001
+                    && IncomingMassHasCard(incomingMassList, 901805))
+                {
+                    score += GetCardDiceSum(ally, dice) * 2.5f + myDiceCount * 10f; // Block ALL(IND) Bullet Shower
                 }
                 if (bossCtx != null && bossCtx.LittleRedMassImminent && !effectiveIsClash && !hasIncomingMass && (simLight - cost) < 3)
                 {
@@ -5367,26 +5474,76 @@ namespace RuinaCompanionBridge
                                 }
                             }
                         }
-                        if (enemy.IsBreakLifeZero())
+                        bool kogKillableNow = estRemainingHp <= 38f || (enemy.IsBreakLifeZero() && estRemainingHp <= 68f);
+                        if (kogKillableNow)
                         {
-                            score += 280f + avgHpDmg * 5f;
+                            score += (avgHpDmg >= estRemainingHp ? 360f : 180f) + avgHpDmg * 8f;
                         }
                         else if (preDiamondSaveLight)
                         {
-                            if (cardXmlId == 506007 || cardXmlId == 501007)
-                                score += 180f; // Build Light so portalTarget enters Diamond Turn with >= 4 Light
-                            else if (simLight - cost < 2)
-                                score -= 240f;
+                            if (enemy.IsBreakLifeZero())
+                            {
+                                if (cardXmlId == 506007 || cardXmlId == 501007 || cardXmlId == 502007)
+                                    score += 265f + avgHpDmg * 2f;
+                                else if (simLight - cost >= 2)
+                                    score += 240f + avgHpDmg * 4f;
+                                else
+                                    score -= 125f;
+                            }
+                            else
+                            {
+                                bool kogSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                                bool targetFragile = threat?.TargetAlly != null
+                                    && (threat.TargetAlly.hp <= 45f
+                                        || (threat.TargetAlly.breakDetail != null && threat.TargetAlly.breakDetail.breakGauge <= 20)
+                                        || GetStack(threat.TargetAlly, KeywordBuf.Bleeding) >= 5);
+                                bool allySaferRedirect = targetFragile && threat.TargetAlly != ally
+                                    && ally.hp >= threat.TargetAlly.hp + 10f
+                                    && (ally.breakDetail == null || ally.breakDetail.breakGauge >= 22)
+                                    && GetStack(ally, KeywordBuf.Bleeding) < 6;
+                                if (effectiveIsClash && !kogSlotTaken)
+                                {
+                                    score += (effectiveWinRatio >= 0.45f
+                                        ? (enemyCardId == 902514 ? 155f : 120f) + effectiveWinRatio * 65f
+                                        : 35f) + (allySaferRedirect ? 75f : 0f);
+                                    if (cardXmlId == 506007 || cardXmlId == 501007 || cardXmlId == 502007)
+                                        score += 135f;
+                                    else if (cardXmlId == 505002)
+                                        score += 55f;
+                                    else if (simLight - cost < 2)
+                                        score -= (hasCheaperCard ? 115f : 25f);
+                                }
+                                else
+                                {
+                                    if (cardXmlId == 506007 || cardXmlId == 501007 || cardXmlId == 502007)
+                                        score += 190f; // Build Light so portalTarget enters Diamond Turn with >= 4 Light
+                                    else if (simLight - cost < 3)
+                                        score -= 160f;
+                                }
+                            }
+                        }
+                        else if (enemy.IsBreakLifeZero())
+                        {
+                            score += 280f + avgHpDmg * 5f;
                         }
                         else if (effectiveIsClash)
                         {
                             bool kogSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
-                            if (!kogSlotTaken && (enemyCardId == 902514 || enemyCardId == 902513 || enemyCardId == 902512))
+                            bool targetFragile = threat?.TargetAlly != null
+                                && (threat.TargetAlly.hp <= 45f
+                                    || (threat.TargetAlly.breakDetail != null && threat.TargetAlly.breakDetail.breakGauge <= 20)
+                                    || GetStack(threat.TargetAlly, KeywordBuf.Bleeding) >= 6);
+                            bool allySaferRedirect = targetFragile && threat.TargetAlly != ally
+                                && ally.hp >= threat.TargetAlly.hp + 10f
+                                && (ally.breakDetail == null || ally.breakDetail.breakGauge >= 22)
+                                && GetStack(ally, KeywordBuf.Bleeding) < 6;
+                            if (!kogSlotTaken && (enemyCardId == 902514 || enemyCardId == 902513 || enemyCardId == 902512 || enemyCardId == 902511))
                             {
-                                if (effectiveWinRatio >= 0.55f)
-                                    score += (enemyCardId == 902514 ? 175f : 140f) + effectiveWinRatio * 80f;
-                                else if (effectiveWinRatio < 0.40f)
-                                    score -= 150f;
+                                if (effectiveWinRatio >= 0.50f)
+                                    score += (enemyCardId == 902514 ? 175f : (enemyCardId == 902511 ? 105f : 140f))
+                                        + effectiveWinRatio * 80f + (allySaferRedirect ? 70f : 0f);
+                                else if (effectiveWinRatio < 0.38f)
+                                    score -= 130f;
                             }
                         }
                     }
@@ -5425,62 +5582,130 @@ namespace RuinaCompanionBridge
                                                 diamondRank++;
                                         }
                                     }
+                                    int portal902523 = 0;
+                                    var portalHandList = portalTarget.allyCardDetail?.GetHand();
+                                    if (portalHandList != null)
+                                    {
+                                        for (int hi = 0; hi < portalHandList.Count; hi++)
+                                        {
+                                            if (portalHandList[hi]?.GetID()?.id == 902523)
+                                                portal902523++;
+                                        }
+                                    }
+                                    var portalQueuedDiamonds = new HashSet<BattleUnitModel>();
+                                    var portalQueuedCards = new HashSet<BattleDiceCardModel>();
+                                    int portalOpenSlots = 0;
+                                    int portalMinOpenSpeed = 999;
+                                    bool allyAlreadyTargetedThis = false;
+                                    var pAry = portalTarget.cardSlotDetail?.cardAry;
+                                    int pDiceCount = portalTarget.speedDiceResult != null ? portalTarget.speedDiceResult.Count : 0;
+                                    for (int ps = 0; ps < pDiceCount; ps++)
+                                    {
+                                        var act = (pAry != null && ps < pAry.Count) ? pAry[ps] : null;
+                                        var sd = portalTarget.speedDiceResult[ps];
+                                        if (act == null)
+                                        {
+                                            if (sd != null && !sd.breaked && sd.isControlable)
+                                            {
+                                                portalOpenSlots++;
+                                                int pSpd = portalTarget.GetSpeed(ps);
+                                                if (pSpd < portalMinOpenSpeed)
+                                                    portalMinOpenSpeed = pSpd;
+                                            }
+                                        }
+                                        else
+                                        {
+                                            if (act.card != null)
+                                                portalQueuedCards.Add(act.card);
+                                            if (act.target != null && UnitHasPassive<PassiveAbility_503031>(act.target))
+                                            {
+                                                portalQueuedDiamonds.Add(act.target);
+                                                if (ally == portalTarget && act.target == enemy)
+                                                    allyAlreadyTargetedThis = true;
+                                            }
+                                        }
+                                    }
+                                    int portalAvailLight = portalTarget.cardSlotDetail != null
+                                        ? Math.Max(0, portalTarget.cardSlotDetail.PlayPoint - portalTarget.cardSlotDetail.ReservedPlayPoint)
+                                        : 0;
+                                    var soloCosts = new List<int>();
+                                    if (portalHandList != null)
+                                    {
+                                        for (int hi = 0; hi < portalHandList.Count; hi++)
+                                        {
+                                            var hc = portalHandList[hi];
+                                            if (hc == null || portalQueuedCards.Contains(hc) || !portalTarget.CheckCardAvailableForPlayer(hc))
+                                                continue;
+                                            var hest = EstimateUnopposedDamage(portalTarget, hc.GetBehaviourList(), enemy);
+                                            if (hest.hpDmg >= 18.5f)
+                                                soloCosts.Add(hc.GetCost());
+                                        }
+                                    }
+                                    soloCosts.Sort();
+                                    int portalSoloKillCap = (soloCosts.Count >= 2 && portalOpenSlots >= 2 && soloCosts[0] + soloCosts[1] <= portalAvailLight)
+                                        ? 2
+                                        : ((soloCosts.Count >= 1 && portalOpenSlots >= 1 && soloCosts[0] <= portalAvailLight) ? 1 : 0);
+                                    int neededKills = Math.Max(0, 2 - portal902523 - portalQueuedDiamonds.Count);
+
                                     if (ally != portalTarget)
                                     {
                                         if (diamondRank < 2)
+                                        {
+                                            bool diamondNeedsSoften = (neededKills == 2 && portalSoloKillCap == 1 && diamondRank == 1)
+                                                || (neededKills >= 1 && portalSoloKillCap == 0 && diamondRank < neededKills);
+                                            bool safeNonLethalChip = CountAttackDice(dice) == 1 && avgHpDmg >= 5f && avgHpDmg <= 14.5f && enemy.hp >= 19f;
+                                            if (diamondNeedsSoften && priorQueued < 3f && portalMinOpenSpeed < 999 && mySpeed > portalMinOpenSpeed && safeNonLethalChip)
+                                                return 760f - cost * 10f + mySpeed * 2f;
                                             return HardVetoScore; // Reserve Diamonds #0 and #1 strictly for portalTarget
+                                        }
                                         score += 25f;
                                     }
                                     else
                                     {
-                                        int kog902523 = 0;
-                                        var handList = ally.allyCardDetail?.GetHand();
-                                        if (handList != null)
+                                        bool otherDiamondSoftened = false;
+                                        if (enemies != null && queuedDmg != null)
                                         {
-                                            for (int hi = 0; hi < handList.Count; hi++)
+                                            int curDr = 0;
+                                            for (int oe = 0; oe < enemies.Count; oe++)
                                             {
-                                                if (handList[hi]?.GetID()?.id == 902523)
-                                                    kog902523++;
+                                                if (enemies[oe] == null || enemies[oe].IsKnockout() || !UnitHasPassive<PassiveAbility_503031>(enemies[oe]))
+                                                    continue;
+                                                if (curDr < 2 && oe != enemyIdx && queuedDmg.TryGetValue(oe, out float oq) && oq >= 3f)
+                                                {
+                                                    otherDiamondSoftened = true;
+                                                    break;
+                                                }
+                                                curDr++;
                                             }
                                         }
-                                        var queuedDiamonds = new HashSet<BattleUnitModel>();
-                                        int portalOpenSlots = 0;
-                                        bool allyAlreadyTargetedThis = false;
-                                        var pAry = ally.cardSlotDetail?.cardAry;
-                                        if (pAry != null)
+                                        if (allyAlreadyTargetedThis)
                                         {
-                                            for (int ps = 0; ps < pAry.Count; ps++)
-                                            {
-                                                var act = pAry[ps];
-                                                if (act == null)
-                                                {
-                                                    portalOpenSlots++;
-                                                }
-                                                else if (act.target != null && UnitHasPassive<PassiveAbility_503031>(act.target))
-                                                {
-                                                    queuedDiamonds.Add(act.target);
-                                                    if (act.target == enemy)
-                                                        allyAlreadyTargetedThis = true;
-                                                }
-                                            }
+                                            if (!(portalSoloKillCap == 0 && !otherDiamondSoftened && estRemainingHp > 4f))
+                                                return HardVetoScore; // Push portalTarget onto a 2nd distinct diamond
                                         }
-                                        if (allyAlreadyTargetedThis && estRemainingHp <= 6f)
-                                            return HardVetoScore; // Push portalTarget onto a 2nd distinct diamond
-                                        if (kog902523 + queuedDiamonds.Count < 2)
+                                        if (neededKills > 0)
                                         {
                                             if (avgHpDmg >= estRemainingHp)
-                                                score += 720f + (diamondRank < 2 ? 90f : 0f) + (cost <= 2 ? 180f : 0f) + avgHpDmg * 4f;
+                                            {
+                                                score += 720f + (diamondRank < 2 ? 120f : 0f) + (cost <= 2 ? 180f : 0f) + avgHpDmg * 3f;
+                                                if (neededKills == 2 && portalSoloKillCap == 1)
+                                                    score += (diamondRank == 0 ? 90f : -60f) + mySpeed * 6f;
+                                                else if (priorQueued >= 3f)
+                                                    score += 120f - mySpeed * 4f;
+                                            }
                                             else
-                                                score += 220f + avgHpDmg * 10f;
-                                            if (kog902523 + queuedDiamonds.Count == 0 && portalOpenSlots >= 2 && (simLight - cost) < 2)
+                                            {
+                                                score += 220f + (diamondRank < 2 ? 80f : 0f) + avgHpDmg * 10f - mySpeed * 3f;
+                                            }
+                                            if (neededKills >= 2 && portalOpenSlots >= 2 && (simLight - cost) < 2)
                                             {
                                                 bool hasCheaperKill = cost >= 3 && simLight <= 4;
-                                                if (!hasCheaperKill && handList != null)
+                                                if (!hasCheaperKill && portalHandList != null)
                                                 {
-                                                    for (int hi = 0; hi < handList.Count; hi++)
+                                                    for (int hi = 0; hi < portalHandList.Count; hi++)
                                                     {
-                                                        var hc = handList[hi];
-                                                        if (hc == null || hc == card) continue;
+                                                        var hc = portalHandList[hi];
+                                                        if (hc == null || hc == card || portalQueuedCards.Contains(hc)) continue;
                                                         if (hc.GetCost() <= simLight - 2)
                                                         {
                                                             var hest = EstimateUnopposedDamage(ally, hc.GetBehaviourList(), enemy);
@@ -5493,7 +5718,7 @@ namespace RuinaCompanionBridge
                                                     }
                                                 }
                                                 if (hasCheaperKill)
-                                                    score -= 360f; // Save Light so portalTarget kills 2 diamonds in 1 turn
+                                                    score -= 420f; // Save Light so portalTarget kills 2 diamonds in 1 turn
                                             }
                                         }
                                         else
