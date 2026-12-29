@@ -120,6 +120,10 @@ namespace RuinaCompanionBridge
             typeof(PassiveAbility_601011).GetField("_knifeAtk", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo _fiWolfHowl =
             typeof(PassiveAbility_601021).GetField("_howl", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo _fiKogP2Stack =
+            typeof(PassiveAbility_503021).GetField("_stack", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo _fiKogP2DefaultCnt =
+            typeof(PassiveAbility_503021).GetField("_defaultPatternRoundCount", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo _fiCounterEvasionId =
             typeof(PassiveAbility_1302012).GetField("evasioncardid", BindingFlags.Instance | BindingFlags.NonPublic);
 
@@ -3887,36 +3891,94 @@ namespace RuinaCompanionBridge
                 }
                 else if (enemy == wolfUnit)
                 {
-                    float wolfRemAfter = estRemainingHp - avgHpDmg;
-                    if (estRemainingHp <= 35f || (avgHpDmg > 0f && wolfRemAfter <= 22f))
+                    if (bossCtx != null && bossCtx.ActiveStageId == 206001)
                     {
-                        if (!effectiveIsClash)
-                            return HardVetoScore;
-                        if (avgHpDmg >= Math.Max(1f, estRemainingHp - 15f))
-                            score -= 95f;
+                        int wolfDot = GetStack(wolfUnit, KeywordBuf.Burn) + GetStack(wolfUnit, KeywordBuf.Bleeding);
+                        float redQueuedOnWolf = 0f;
+                        if (redUnit != null && redUnit.cardSlotDetail?.cardAry != null)
+                        {
+                            var rAry = redUnit.cardSlotDetail.cardAry;
+                            for (int ri = 0; ri < rAry.Count; ri++)
+                            {
+                                if (rAry[ri]?.target == wolfUnit)
+                                    redQueuedOnWolf += 28f;
+                            }
+                        }
+                        bool wolfStaggered = wolfUnit.IsBreakLifeZero();
+                        float safeRem = estRemainingHp - wolfDot;
+                        bool wolfInExecuteZone = (wolfStaggered && safeRem <= 145f)
+                            || safeRem <= 75f
+                            || (avgHpDmg > 0f && (safeRem - avgHpDmg) <= 50f)
+                            || (redQueuedOnWolf > 0f && (safeRem - redQueuedOnWolf - avgHpDmg) <= 35f);
+                        if (wolfInExecuteZone)
+                        {
+                            bool wolfTargetingAlly = threat != null && threat.TargetAlly != null && threat.TargetAlly.faction == Faction.Player;
+                            if (CountAttackDice(dice) > 0 || avgHpDmg > 0f)
+                            {
+                                if (!effectiveIsClash || !wolfTargetingAlly || avgHpDmg >= Math.Max(1f, safeRem - 35f))
+                                    return HardVetoScore;
+                            }
+                            else
+                            {
+                                score += 10f;
+                            }
+                        }
+                        else
+                        {
+                            if (HasBleedOrBurnSignal(card))
+                                score -= 140f;
+                            score += 28f;
+                            if (!wolfStaggered)
+                                score += (!effectiveIsClash ? 45f + avgBpDmg * 2.0f : 14f);
+                            if (effectiveIsClash && threat != null)
+                            {
+                                if (threat.WolfHealsOnHit && effectiveWinRatio >= 0.55f)
+                                    score += 40f;
+                                if (threat.WolfGainsStrengthOnClashWin && effectiveWinRatio < 0.65f)
+                                    score -= 140f; // Never feed Wolf Strength:7 via weak clashes
+                                if (threat.TargetAlly == redUnit && !threat.WolfHealsOnHit)
+                                {
+                                    if (redUnit != null && redUnit.hp <= 115f && effectiveWinRatio >= 0.50f)
+                                        score += 95f; // Protect low-HP Little Red from Wolf attacks
+                                    else if (effectiveWinRatio < 0.72f)
+                                        score -= 60f;
+                                }
+                            }
+                        }
                     }
                     else
                     {
-                        if (estRemainingHp <= 45f && HasBleedOrBurnSignal(card))
-                            score -= 45f;
-                        score += 28f;
-                        if (!wolfUnit.IsBreakLifeZero())
-                            score += 14f;
-                        if (effectiveIsClash && threat != null)
+                        float wolfRemAfter = estRemainingHp - avgHpDmg;
+                        if (estRemainingHp <= 35f || (avgHpDmg > 0f && wolfRemAfter <= 22f))
                         {
-                            if (threat.WolfHealsOnHit && effectiveWinRatio >= 0.55f)
-                                score += 40f;
-                            if (threat.WolfGainsStrengthOnClashWin)
+                            if (!effectiveIsClash)
+                                return HardVetoScore;
+                            if (avgHpDmg >= Math.Max(1f, estRemainingHp - 15f))
+                                score -= 95f;
+                        }
+                        else
+                        {
+                            if (estRemainingHp <= 45f && HasBleedOrBurnSignal(card))
+                                score -= 45f;
+                            score += 28f;
+                            if (!wolfUnit.IsBreakLifeZero())
+                                score += 14f;
+                            if (effectiveIsClash && threat != null)
                             {
-                                if (bossCtx != null && bossCtx.ActiveStageId == 206001 && effectiveWinRatio < 0.65f)
-                                    score -= 140f; // Never feed Wolf Strength:7 via weak clashes
-                                else if (effectiveWinRatio < 0.50f)
+                                if (threat.WolfHealsOnHit && effectiveWinRatio >= 0.55f)
+                                    score += 40f;
+                                if (threat.WolfGainsStrengthOnClashWin && effectiveWinRatio < 0.50f)
                                     score -= 28f;
+                                if (threat.TargetAlly == redUnit && !threat.WolfHealsOnHit && effectiveWinRatio < 0.72f)
+                                    score -= 22f;
                             }
-                            if (threat.TargetAlly == redUnit && !threat.WolfHealsOnHit && effectiveWinRatio < 0.72f)
-                                score -= 22f;
                         }
                     }
+                }
+                if (bossCtx != null && bossCtx.ActiveStageId == 206001
+                    && (IncomingMassHasCard(incomingMassList, 901809) || IncomingMassHasCard(incomingMassList, 901804)))
+                {
+                    score += GetCardDiceSum(ally, dice) * 6.0f; // Answer ALL(SUM) Howl / Strike Without Hesitation
                 }
                 if (bossCtx != null && bossCtx.LittleRedMassImminent && !effectiveIsClash && !hasIncomingMass && (simLight - cost) < 3)
                 {
@@ -5283,7 +5345,50 @@ namespace RuinaCompanionBridge
                     {
                         if (!effectiveIsClash || enemyCardId != 902515)
                             return HardVetoScore;
-                        return 260f;
+                        if (bossCtx.ActiveStageId == 205003 && intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot))
+                            return HardVetoScore;
+                        return bossCtx.ActiveStageId == 205003 ? 850f : 260f;
+                    }
+                    if (bossCtx.ActiveStageId == 205003 && UnitHasPassive<PassiveAbility_503021>(enemy))
+                    {
+                        bool preDiamondSaveLight = false;
+                        var pListKog = enemy.passiveDetail?.PassiveList;
+                        if (pListKog != null && _fiKogP2Stack != null && _fiKogP2DefaultCnt != null)
+                        {
+                            for (int pk = 0; pk < pListKog.Count; pk++)
+                            {
+                                if (pListKog[pk] is PassiveAbility_503021 pk21)
+                                {
+                                    int kStack = _fiKogP2Stack.GetValue(pk21) is int ks ? ks : -1;
+                                    int kDefCnt = _fiKogP2DefaultCnt.GetValue(pk21) is int kd ? kd : -1;
+                                    if (kStack == 0 && kDefCnt >= 1)
+                                        preDiamondSaveLight = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (enemy.IsBreakLifeZero())
+                        {
+                            score += 280f + avgHpDmg * 5f;
+                        }
+                        else if (preDiamondSaveLight)
+                        {
+                            if (cardXmlId == 506007 || cardXmlId == 501007)
+                                score += 180f; // Build Light so portalTarget enters Diamond Turn with >= 4 Light
+                            else if (simLight - cost < 2)
+                                score -= 240f;
+                        }
+                        else if (effectiveIsClash)
+                        {
+                            bool kogSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                            if (!kogSlotTaken && (enemyCardId == 902514 || enemyCardId == 902513 || enemyCardId == 902512))
+                            {
+                                if (effectiveWinRatio >= 0.55f)
+                                    score += (enemyCardId == 902514 ? 175f : 140f) + effectiveWinRatio * 80f;
+                                else if (effectiveWinRatio < 0.40f)
+                                    score -= 150f;
+                            }
+                        }
                     }
                     if (UnitHasPassive<PassiveAbility_503031>(enemy))
                     {
@@ -5305,21 +5410,152 @@ namespace RuinaCompanionBridge
                             }
                             if (isKogPhase2)
                             {
-                                int kog902523 = 0;
-                                var handList = ally.allyCardDetail?.GetHand();
-                                if (handList != null)
+                                var kogMap = SingletonBehavior<BattleSceneRoot>.Instance?.currentMapObject as KingOfGreedMapManager;
+                                BattleUnitModel portalTarget = (kogMap?.specialAtkTargetWithNoReason != null && kogMap.specialAtkTargetWithNoReason.Count > 0)
+                                    ? kogMap.specialAtkTargetWithNoReason[0]?.unit
+                                    : null;
+                                if (portalTarget != null && !portalTarget.IsKnockout() && !portalTarget.IsBreakLifeZero())
                                 {
-                                    for (int hi = 0; hi < handList.Count; hi++)
+                                    int diamondRank = 0;
+                                    if (enemies != null)
                                     {
-                                        if (handList[hi]?.GetID()?.id == 902523)
-                                            kog902523++;
+                                        for (int dr = 0; dr < enemyIdx && dr < enemies.Count; dr++)
+                                        {
+                                            if (enemies[dr] != null && !enemies[dr].IsKnockout() && UnitHasPassive<PassiveAbility_503031>(enemies[dr]))
+                                                diamondRank++;
+                                        }
+                                    }
+                                    if (ally != portalTarget)
+                                    {
+                                        if (diamondRank < 2)
+                                            return HardVetoScore; // Reserve Diamonds #0 and #1 strictly for portalTarget
+                                        score += 25f;
+                                    }
+                                    else
+                                    {
+                                        int kog902523 = 0;
+                                        var handList = ally.allyCardDetail?.GetHand();
+                                        if (handList != null)
+                                        {
+                                            for (int hi = 0; hi < handList.Count; hi++)
+                                            {
+                                                if (handList[hi]?.GetID()?.id == 902523)
+                                                    kog902523++;
+                                            }
+                                        }
+                                        var queuedDiamonds = new HashSet<BattleUnitModel>();
+                                        int portalOpenSlots = 0;
+                                        bool allyAlreadyTargetedThis = false;
+                                        var pAry = ally.cardSlotDetail?.cardAry;
+                                        if (pAry != null)
+                                        {
+                                            for (int ps = 0; ps < pAry.Count; ps++)
+                                            {
+                                                var act = pAry[ps];
+                                                if (act == null)
+                                                {
+                                                    portalOpenSlots++;
+                                                }
+                                                else if (act.target != null && UnitHasPassive<PassiveAbility_503031>(act.target))
+                                                {
+                                                    queuedDiamonds.Add(act.target);
+                                                    if (act.target == enemy)
+                                                        allyAlreadyTargetedThis = true;
+                                                }
+                                            }
+                                        }
+                                        if (allyAlreadyTargetedThis && estRemainingHp <= 6f)
+                                            return HardVetoScore; // Push portalTarget onto a 2nd distinct diamond
+                                        if (kog902523 + queuedDiamonds.Count < 2)
+                                        {
+                                            if (avgHpDmg >= estRemainingHp)
+                                                score += 720f + (diamondRank < 2 ? 90f : 0f) + (cost <= 2 ? 180f : 0f) + avgHpDmg * 4f;
+                                            else
+                                                score += 220f + avgHpDmg * 10f;
+                                            if (kog902523 + queuedDiamonds.Count == 0 && portalOpenSlots >= 2 && (simLight - cost) < 2)
+                                            {
+                                                bool hasCheaperKill = cost >= 3 && simLight <= 4;
+                                                if (!hasCheaperKill && handList != null)
+                                                {
+                                                    for (int hi = 0; hi < handList.Count; hi++)
+                                                    {
+                                                        var hc = handList[hi];
+                                                        if (hc == null || hc == card) continue;
+                                                        if (hc.GetCost() <= simLight - 2)
+                                                        {
+                                                            var hest = EstimateUnopposedDamage(ally, hc.GetBehaviourList(), enemy);
+                                                            if (hest.hpDmg >= 16f)
+                                                            {
+                                                                hasCheaperKill = true;
+                                                                break;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (hasCheaperKill)
+                                                    score -= 360f; // Save Light so portalTarget kills 2 diamonds in 1 turn
+                                            }
+                                        }
+                                        else
+                                        {
+                                            score -= 45f;
+                                        }
                                     }
                                 }
-                                score += kog902523 == 1 ? 190f : (kog902523 == 0 ? 150f : -45f);
+                                else
+                                {
+                                    int kog902523 = 0;
+                                    var handList = ally.allyCardDetail?.GetHand();
+                                    if (handList != null)
+                                    {
+                                        for (int hi = 0; hi < handList.Count; hi++)
+                                        {
+                                            if (handList[hi]?.GetID()?.id == 902523)
+                                                kog902523++;
+                                        }
+                                    }
+                                    score += kog902523 == 1 ? 190f : (kog902523 == 0 ? 150f : -45f);
+                                }
                             }
                             else
                             {
-                                score += allyHasKogFragment ? -45f : 130f;
+                                int allyQueuedP1Diamonds = 0;
+                                var a1Ary = ally.cardSlotDetail?.cardAry;
+                                if (a1Ary != null)
+                                {
+                                    for (int ps = 0; ps < a1Ary.Count; ps++)
+                                    {
+                                        if (a1Ary[ps]?.target != null && UnitHasPassive<PassiveAbility_503031>(a1Ary[ps].target))
+                                            allyQueuedP1Diamonds++;
+                                    }
+                                }
+                                bool otherAllyNeedsP1Frag = false;
+                                var p1Allies = BattleObjectManager.instance?.GetAliveList(Faction.Player);
+                                if (p1Allies != null)
+                                {
+                                    for (int pai = 0; pai < p1Allies.Count; pai++)
+                                    {
+                                        var oa = p1Allies[pai];
+                                        if (oa == null || oa == ally || oa.IsKnockout() || oa.IsBreakLifeZero()) continue;
+                                        bool oaHasFrag = oa.allyCardDetail?.GetHand()?.Exists(hc => hc?.GetID()?.id == 902522) ?? false;
+                                        bool oaQueuedDiam = oa.cardSlotDetail?.cardAry?.Exists(sl => sl?.target != null && UnitHasPassive<PassiveAbility_503031>(sl.target)) ?? false;
+                                        if (!oaHasFrag && !oaQueuedDiam)
+                                        {
+                                            otherAllyNeedsP1Frag = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (allyHasKogFragment || allyQueuedP1Diamonds >= 1)
+                                {
+                                    if (otherAllyNeedsP1Frag)
+                                        return HardVetoScore; // Guarantee every alive ally gets 1 Fragment of Bliss in Phase 1
+                                    score -= 45f;
+                                }
+                                else
+                                {
+                                    score += 220f + (avgHpDmg >= estRemainingHp ? 120f : avgHpDmg * 4f);
+                                }
                             }
                         }
                         else
@@ -5572,7 +5808,7 @@ namespace RuinaCompanionBridge
                         if (bossCtx.ActiveStageId == 207005 && enemyUnitId == 9070512 && enemyCardId == 9907124)
                             return 520f; // Cancel Harvest Wisdom before Scarecrow gains Strength:7 and draws 1 card
                         if (isHarvestBig)
-                            return 360f;
+                            return bossCtx.ActiveStageId == 207001 ? 560f : 360f;
                         if (allyWisdomCount < 2)
                             return HardVetoScore;
                         return 220f;
@@ -5586,8 +5822,30 @@ namespace RuinaCompanionBridge
                     {
                         if (enemyCardId == 901901 && cardXmlId == 502007)
                             return HardVetoScore; // Never feed Puppet Blockade into +4 Power Harvest Wisdom
-                        if (enemy.hp <= 45f && !alreadyDoomed && (!effectiveIsClash || effectiveWinRatio >= 0.45f))
-                            score += 180f + avgHpDmg * 3f; // Finish dying Scarecrows before they heal +36 HP
+                        BattleUnitModel lowestScarecrow = null;
+                        if (enemies != null)
+                        {
+                            for (int si = 0; si < enemies.Count; si++)
+                            {
+                                var se = enemies[si];
+                                if (se == null || se.IsKnockout()) continue;
+                                if (lowestScarecrow == null
+                                    || se.hp < lowestScarecrow.hp - 0.5f
+                                    || (Math.Abs(se.hp - lowestScarecrow.hp) <= 0.5f && se.IsBreakLifeZero() && !lowestScarecrow.IsBreakLifeZero())
+                                    || (Math.Abs(se.hp - lowestScarecrow.hp) <= 0.5f && se.IsBreakLifeZero() == lowestScarecrow.IsBreakLifeZero() && (se.breakDetail?.breakGauge ?? 999) < (lowestScarecrow.breakDetail?.breakGauge ?? 999)))
+                                {
+                                    lowestScarecrow = se;
+                                }
+                            }
+                        }
+                        if (enemy == lowestScarecrow && !alreadyDoomed)
+                        {
+                            score += 130f + avgHpDmg * 2.5f;
+                            if (enemy.IsBreakLifeZero() || enemy.hp <= 65f)
+                                score += 170f + avgHpDmg * 3.0f;
+                            if (enemy.hp <= 55f && mySpeed >= 2 && !effectiveIsClash && avgHpDmg >= estRemainingHp)
+                                score += 260f; // Pre-emptively kill before spd=1 Harvest Wisdom fires
+                        }
                         bool cardHasDefDie = false;
                         if (dice != null)
                         {
@@ -5602,18 +5860,44 @@ namespace RuinaCompanionBridge
                         }
                         if (enemyCardId == 901901 && cardXmlId != 901902)
                         {
-                            // Never throw 1-die cards (e.g. Fierce Charge) into 3-die +4 Power Harvest Wisdom.
-                            if (effectiveIsClash && !scarecrowSlotTaken && allyWisdomCount == 0
-                                && CountActiveDice(dice) >= 2 && effectiveAllWinOrDrawProb >= 0.45f)
+                            if (effectiveIsClash && !scarecrowSlotTaken)
                             {
-                                score += 120f + effectiveAllWinOrDrawProb * 80f;
+                                bool otherAllyHasWisdomOpen = false;
+                                var pAlliesSc = BattleObjectManager.instance?.GetAliveList(Faction.Player);
+                                if (pAlliesSc != null)
+                                {
+                                    for (int pai = 0; pai < pAlliesSc.Count; pai++)
+                                    {
+                                        var oa = pAlliesSc[pai];
+                                        if (oa == null || oa == ally || oa.IsKnockout() || oa.IsBreakLifeZero()) continue;
+                                        var oaHand = oa.allyCardDetail?.GetHand();
+                                        var oaAry = oa.cardSlotDetail?.cardAry;
+                                        if (oaHand != null && oaAry != null && oaHand.Exists(hc => hc?.GetID()?.id == 901902) && oaAry.Exists(sl => sl == null))
+                                        {
+                                            otherAllyHasWisdomOpen = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (otherAllyHasWisdomOpen && threat?.TargetAlly != ally)
+                                {
+                                    score -= 220f; // Let Wisdom-holder redirect Harvest Wisdom
+                                }
+                                else if (CountActiveDice(dice) >= 3 && (effectiveWinRatio >= 0.40f || effectiveAllWinOrDrawProb >= 0.35f))
+                                {
+                                    score += 240f + effectiveWinRatio * 140f;
+                                }
+                                else if (cost == 0 || CountActiveDice(dice) < 2 || effectiveWinRatio < 0.30f)
+                                {
+                                    score -= 180f; // Never feed 0-cost/1-die/weak cards into +4 Power Harvest Wisdom
+                                }
                             }
                         }
                         else if ((enemyCardId == 901904 || enemyCardId == 901905)
                             && effectiveIsClash && allyWisdomCount < 2 && cardHasDefDie && effectiveWinRatio >= 0.40f)
                         {
                             // DiceCardAbility_scarecrow_give_wisdom grants Wisdom (901902) when winning/drawing with a Defense die.
-                            score += 135f + effectiveWinRatio * 65f;
+                            score += 85f + effectiveWinRatio * 45f;
                         }
                     }
                     if (enemyUnitId == 9070511 && !alreadyDoomed)

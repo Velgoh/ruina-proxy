@@ -36,7 +36,7 @@ namespace RuinaCompanionBridge
         private int _stageId;
         private int _totalRuns = 1;
         private int _currentRun;
-        private float _timeScale = 8f;
+        private float _timeScale = 20f;
         private float _runTimeoutSec = 240f;
         private string _resultPath;
         private string _applyPayloadPath;
@@ -116,7 +116,7 @@ namespace RuinaCompanionBridge
                 var json = File.ReadAllText(_configPath);
                 _stageId = BridgeBehaviour.ExtractJsonInt(json, "stage_id", 0);
                 _totalRuns = Math.Max(1, BridgeBehaviour.ExtractJsonInt(json, "runs", 1));
-                _timeScale = ExtractJsonFloat(json, "time_scale", 8f);
+                _timeScale = ExtractJsonFloat(json, "time_scale", 20f);
                 _runTimeoutSec = Math.Max(30f, ExtractJsonFloat(json, "run_timeout_sec", 240f));
                 _resultPath = BridgeBehaviour.ExtractJsonString(json, "result_path");
                 _applyPayloadPath = BridgeBehaviour.ExtractJsonString(json, "apply_payload_path");
@@ -229,7 +229,9 @@ namespace RuinaCompanionBridge
         private float GetBattleTargetTimeScale()
         {
             var sc = StageController.Instance;
-            if (sc != null && sc.Phase == StageController.StagePhase.ApplyLibrarianCardPhase)
+            if (sc == null
+                || sc.Phase == StageController.StagePhase.ApplyLibrarianCardPhase
+                || sc.Phase == StageController.StagePhase.RoundStartPhase_UI)
                 return 1f;
             return _timeScale;
         }
@@ -382,7 +384,7 @@ namespace RuinaCompanionBridge
             sc.SetCurrentSephirah(selectedFloor);
             AutoBattleLog.Write("[BENCH] Starting run " + _currentRun + "/" + _totalRuns
                 + " stage=" + _stageId + " floor=" + selectedFloor);
-            Time.timeScale = _timeScale;
+            Time.timeScale = 1f;
             EnterBattleCleanly(sm, selectedFloor, sc.CurrentWave);
             TransitionTo(State.InBattle);
         }
