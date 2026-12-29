@@ -10,13 +10,13 @@ Runs 100% standalone inside *Library of Ruina* without needing any external app 
 
 - **Full Turn Loop Automation:** Rolls and stops Speed Dice, plans moves globally across all librarians (highest-value move first), resolves clashes and unopposed redirects, starts combat, and closes out Abnormality / Floor E.G.O. pick popups.
 - **Tactical Clash & Die Modeling:** Simulates exact Clash/Evade/Block win odds, Melee (`Near`) vs. Ranged (`Far`) die recycling, Counter (`Standby`) die defense and counter-risk penalties, `IsNullifyPower()` overrides, queued enemy overkill tracking, and untargetable/invulnerable part checks.
-- **Abnormality & Boss Handlers (Ch.1–Ch.7 + Endgame):** Timed combat pacing and clash/target rules for all 10 Floor Realizations (including *Keter Realization — Silent Girl*), the full *Reverberation Ensemble*, *The Black Silence* (same-turn *Bond*/*Soul Link* handling), *Distorted Reverberation Ensemble* (all 3 waves + scripted finale detection), *Punishing Bird*, *Price of Silence*, *Xiao*, *Queen of Hatred*, *Knight of Despair*, and *Little Red*.
+- **Abnormality & Boss Handlers (`133/133` Full-Game Ch.1–Ch.7 Coverage):** Timed combat pacing and clash/target rules across every playable stage (`UNVERIFIED_ITEMS = 0`), including all 10 Floor Realizations (*Keter Realization — Silent Girl*), the full *Reverberation Ensemble*, *The Black Silence* (same-turn *Bond*/*Soul Link* handling), *Distorted Reverberation Ensemble* (all 3 waves + scripted finale detection), *Little Red Riding Hooded Mercenary* (`206001`), *King of Greed* (`205003`), *Knight of Despair* (`205002`), *Punishing Bird*, *Price of Silence*, *Xiao*, *Queen of Hatred*, and *Pluto*.
 - **E.G.O. & Synchronization Support:** Scores `LevelUpUI` Floor E.G.O. offers (Mass Attacks, team utility, dice averages) instead of blind first-slot picks, and avoids re-casting Synchronization E.G.O. while already assimilated.
 - **Compact In-Battle HUD:** Visible only during active combat:
   - `F6` — Toggle **Auto: ON / OFF**
   - `F7` — Run one-shot smart card slotting (`Slot`) without starting combat
   - Pill button — Toggle **Abno: Auto / Pause** for manual Emotion/E.G.O. picks
-- **Optional Live Deck Bridge (`127.0.0.1:47291`, v`1.1.0`):** Passive localhost TCP endpoint allowing external deck tools to query battle state and hot-apply Key Pages, passives, and 9-card decks on the Hub/Prep screens while protecting locked Patrons and *Purple Tear* extra stances. No dev `0Harmony.dll` dependency is required for normal gameplay.
+- **Optional Live Deck Bridge (`127.0.0.1:47291`, v`1.2.0`):** Passive localhost TCP endpoint allowing external deck tools to query battle state and hot-apply Key Pages, passives, and 9-card decks on the Hub/Prep screens while protecting locked Patrons and *Purple Tear* extra stances. No dev `0Harmony.dll` dependency is required for normal gameplay.
 
 ---
 
@@ -30,7 +30,7 @@ Runs 100% standalone inside *Library of Ruina* without needing any external app 
 
 - Windows 10/11 (x64)
 - Steam installation of **Library of Ruina**
-- **Unity Doorstop v4.6.0 (`win_x64`)** `winhttp.dll` (bundled in `RuinaCompanionBridge-v1.1.0.zip`, LGPL-2.1 — see `THIRD_PARTY_NOTICES.txt`; also obtainable from [NeighTools/UnityDoorstop](https://github.com/NeighTools/UnityDoorstop/releases))
+- **Unity Doorstop v4.6.0 (`win_x64`)** `winhttp.dll` (bundled in `RuinaCompanionBridge-v1.2.0.zip`, LGPL-2.1 — see `THIRD_PARTY_NOTICES.txt`; also obtainable from [NeighTools/UnityDoorstop](https://github.com/NeighTools/UnityDoorstop/releases))
 
 ---
 
@@ -38,7 +38,7 @@ Runs 100% standalone inside *Library of Ruina* without needing any external app 
 
 ### 1-Click Install (`install.ps1`)
 
-1. Download and extract `RuinaCompanionBridge-v1.1.0.zip` from [Releases](https://github.com/Velgoh/ruina-proxy/releases/latest).
+1. Download and extract `RuinaCompanionBridge-v1.2.0.zip` from [Releases](https://github.com/Velgoh/ruina-proxy/releases/latest).
 2. Close *Library of Ruina* if running.
 3. Run:
 

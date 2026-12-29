@@ -2644,12 +2644,15 @@ namespace RuinaCompanionBridge
                                             if (enemy == redUnit && (!isClash || thr?.TargetAlly == null || thr.TargetAlly.faction != Faction.Player))
                                             {
                                                 FindIncomingMassThreats(threats, ally, sIdx, incomingMassBuffer);
-                                                if (!(incomingMassBuffer.Count > 0 && redUnit.hp >= 75f && lrAtk <= 1))
+                                                if (!(incomingMassBuffer.Count > 0 && redUnit.hp >= 135f))
                                                     continue;
                                             }
-                                            bool wolfFragile = enemy.hp <= 55f;
-                                            if (enemy == wolfUnit && lrAtk > 0 && wolfFragile)
-                                                continue;
+                                            if (enemy == wolfUnit && lrAtk > 0)
+                                            {
+                                                float fbMaxWolf = ComputeMaxPossibleWolfHpDmg(ally, card.GetBehaviourList(), wolfUnit);
+                                                if (enemy.hp <= 22f || (enemy.hp - fbMaxWolf) < 12f)
+                                                    continue;
+                                            }
                                         }
                                         if (bossCtx.IsBinahFinalFight && (enemy.UnitData?.unitData?.EnemyUnitId?.id ?? 0) == 9080521)
                                         {
@@ -2742,11 +2745,16 @@ namespace RuinaCompanionBridge
                         qAdd *= 1.45f;
                     if (activeStageId == 206001 && wolfUnit != null && bestTarget == wolfUnit)
                     {
-                        float unoppEst = EstimateUnopposedDamage(bestState.Ally, bestCard.GetBehaviourList(), bestTarget).hpDmg;
-                        bool wolfStagNow = bestTarget.IsBreakLifeZero();
+                        float maxWolfEst = ComputeMaxPossibleWolfHpDmg(bestState.Ally, bestCard.GetBehaviourList(), bestTarget);
+                        bool wolfStagNow = bestTarget.IsBreakLifeZero() || (bestTarget.breakDetail != null && bestTarget.breakDetail.breakGauge <= 35);
                         qAdd = bestIsClash && !wolfStagNow
-                            ? Math.Max(qAdd, unoppEst * 0.55f)
-                            : Math.Max(qAdd * 1.15f, unoppEst * (wolfStagNow ? 1.65f : 1.05f));
+                            ? Math.Max(qAdd, maxWolfEst * 0.75f)
+                            : Math.Max(qAdd, maxWolfEst);
+                    }
+                    else if (activeStageId == 206001 && redUnit != null && bestTarget == redUnit)
+                    {
+                        float redEst = EstimateUnopposedDamage(bestState.Ally, bestCard.GetBehaviourList(), bestTarget).hpDmg;
+                        qAdd = Math.Max(qAdd, redEst * 1.4f);
                     }
                     queuedDmg[bestEnemyIdx] = curQ + qAdd;
                 }
@@ -3515,6 +3523,26 @@ namespace RuinaCompanionBridge
             return count;
         }
 
+        private static float ComputeMaxPossibleWolfHpDmg(BattleUnitModel attacker, List<DiceBehaviour> dice, BattleUnitModel wolf)
+        {
+            if (attacker == null || dice == null || wolf == null)
+                return 0f;
+            int atkMaxSum = 0;
+            for (int i = 0; i < dice.Count; i++)
+            {
+                var d = dice[i];
+                if (d.Detail == BehaviourDetail.Guard || d.Detail == BehaviourDetail.Evasion)
+                    continue;
+                int pMod = Math.Max(0, (int)Math.Round(GetAttackPowerMod(attacker, d.Detail)));
+                atkMaxSum += Math.Max(1, d.Dice + pMod);
+            }
+            if (atkMaxSum <= 0)
+                return 0f;
+            bool stagOrImm = wolf.IsBreakLifeZero() || (wolf.breakDetail != null && wolf.breakDetail.breakGauge <= 35);
+            float mult = (stagOrImm ? 2.15f : 1.25f) + 0.10f * GetStack(wolf, KeywordBuf.Vulnerable);
+            return atkMaxSum * mult;
+        }
+
         private static float ScoreOneSidedMove(
             BattleUnitModel ally,
             List<DiceBehaviour> dice,
@@ -3895,18 +3923,20 @@ namespace RuinaCompanionBridge
                 bool wolf206HandOffZone = false;
                 bool wolf206AlreadyStag = false;
                 bool wolf206ImmStag = false;
-                bool wolf206StagOrImm = false;
                 int wolf206Dot = 0;
                 float wolf206PriorQ = 0f;
                 float red206EstWolfDmg = 0f;
-                int red206MinWolfSpeed = 999;
-                float wolf206SafeAfterRed = 999f;
+                float red206MaxBeforeMe = 0f;
+                bool hardNoAttackOnWolf = false;
+                float wolfExpectedAfterRed = 999f;
+                float thisMaxWolfDmg = 0f;
                 if (bossCtx != null && bossCtx.ActiveStageId == 206001)
                 {
                     wolf206Dot = GetStack(wolfUnit, KeywordBuf.Burn) + GetStack(wolfUnit, KeywordBuf.Bleeding);
                     wolf206AlreadyStag = wolfUnit.IsBreakLifeZero();
                     wolf206ImmStag = !wolf206AlreadyStag && wolfUnit.breakDetail != null && wolfUnit.breakDetail.breakGauge <= 35;
-                    wolf206StagOrImm = wolf206AlreadyStag || wolf206ImmStag;
+                    bool wolf206StagOrImm = wolf206AlreadyStag || wolf206ImmStag;
+                    float wolfVulnMult = 1.0f + 0.10f * GetStack(wolfUnit, KeywordBuf.Vulnerable);
                     if (redUnit.cardSlotDetail?.cardAry != null)
                     {
                         var rAry = redUnit.cardSlotDetail.cardAry;
@@ -3916,24 +3946,40 @@ namespace RuinaCompanionBridge
                             if (rAct?.card == null) continue;
                             int rCid = rAct.card.GetID()?.id ?? 0;
                             var rSp = rAct.card.GetSpec();
-                            bool rMassHitsWolf = rCid == 901804
-                                || (rSp != null && (rSp.Ranged == CardRange.FarArea || rSp.Ranged == CardRange.FarAreaEach) && rCid != 901805);
+                            bool rMassHitsWolf = rCid == 901804 || rCid == 901805
+                                || (rSp != null && (rSp.Ranged == CardRange.FarArea || rSp.Ranged == CardRange.FarAreaEach));
                             if (rAct.target == wolfUnit || rMassHitsWolf)
                             {
-                                red206EstWolfDmg += (rMassHitsWolf ? 18f : 22f) * (wolf206AlreadyStag ? 1.8f : 1.0f);
                                 int rSpd = (redUnit.speedDiceResult != null && ri < redUnit.speedDiceResult.Count && redUnit.speedDiceResult[ri] != null)
                                     ? redUnit.speedDiceResult[ri].value
                                     : 1;
-                                if (rSpd < red206MinWolfSpeed)
-                                    red206MinWolfSpeed = rSpd;
+                                var rDice = rAct.GetDiceBehaviourXmlList();
+                                if (rDice != null)
+                                {
+                                    for (int rdi = 0; rdi < rDice.Count; rdi++)
+                                    {
+                                        var rd = rDice[rdi];
+                                        if (rd.Type != BehaviourType.Atk) continue;
+                                        float rPMod = Math.Max(0f, GetAttackPowerMod(redUnit, rd.Detail));
+                                        float rAvgDie = (rd.Min + rd.Dice) * 0.5f + rPMod;
+                                        red206EstWolfDmg += rAvgDie * (wolf206AlreadyStag ? 2.0f : 0.65f) * wolfVulnMult;
+                                        if (rSpd >= mySpeed)
+                                        {
+                                            float rMaxDie = rd.Dice + Math.Max(0, (int)Math.Round(rPMod));
+                                            red206MaxBeforeMe += rMaxDie * (wolf206StagOrImm ? 2.1f : 1.15f) * wolfVulnMult;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                     int wolfIdx206 = enemies != null ? enemies.IndexOf(wolfUnit) : -1;
                     if (wolfIdx206 >= 0 && queuedDmg != null && queuedDmg.TryGetValue(wolfIdx206, out float wq206))
                         wolf206PriorQ = wq206;
-                    wolf206SafeAfterRed = wolfUnit.hp - wolf206Dot - wolf206PriorQ - red206EstWolfDmg;
-                    wolf206HandOffZone = wolfUnit.hp <= 58f || wolf206SafeAfterRed <= 35f;
+                    thisMaxWolfDmg = ComputeMaxPossibleWolfHpDmg(ally, dice, wolfUnit);
+                    hardNoAttackOnWolf = wolfUnit.hp <= 18f || (wolfUnit.hp - wolf206Dot - wolf206PriorQ - red206MaxBeforeMe - thisMaxWolfDmg) < 10f;
+                    wolfExpectedAfterRed = wolfUnit.hp - wolf206Dot - wolf206PriorQ * 0.65f - red206EstWolfDmg;
+                    wolf206HandOffZone = wolfUnit.hp <= 34f || wolfExpectedAfterRed <= 14f;
                 }
                 if (isMass)
                 {
@@ -3941,12 +3987,32 @@ namespace RuinaCompanionBridge
                 }
                 else if (enemy == redUnit)
                 {
-                    bool safeMassDumpOnRed = bossCtx != null && bossCtx.ActiveStageId == 206001
-                        && !effectiveIsClash && hasIncomingMass && wolf206HandOffZone
-                        && redUnit.hp >= 75f && CountAttackDice(dice) <= 1 && avgHpDmg <= 5.5f;
+                    bool safeMassDumpOnRed = false;
+                    if (bossCtx != null && bossCtx.ActiveStageId == 206001
+                        && !effectiveIsClash && hasIncomingMass && (wolf206HandOffZone || hardNoAttackOnWolf))
+                    {
+                        int redIdx206 = enemies != null ? enemies.IndexOf(redUnit) : -1;
+                        float redPriorQ = (redIdx206 >= 0 && queuedDmg != null && queuedDmg.TryGetValue(redIdx206, out float rq206)) ? rq206 : 0f;
+                        int redBleed = GetStack(redUnit, KeywordBuf.Bleeding);
+                        float wolfEstOnRed = 0f;
+                        if (threats != null)
+                        {
+                            for (int ti = 0; ti < threats.Count; ti++)
+                            {
+                                var th = threats[ti];
+                                if (th == null || th.Enemy != wolfUnit || th.IsMassAttack || th.TargetAlly != redUnit)
+                                    continue;
+                                if (intercepted != null && intercepted.ContainsKey(th.EnemyIndex + ":" + th.Slot))
+                                    continue;
+                                wolfEstOnRed += th.RawThreat * 0.75f;
+                            }
+                        }
+                        float redAfterAll = redUnit.hp - redPriorQ - redBleed * 2.5f - wolfEstOnRed - avgHpDmg;
+                        safeMassDumpOnRed = redUnit.hp >= 135f && avgHpDmg <= 11f && redAfterAll >= 95f;
+                    }
                     if (safeMassDumpOnRed)
                     {
-                        score += 20f - avgHpDmg * 2f;
+                        score += 24f - avgHpDmg * 2.5f;
                     }
                     else
                     {
@@ -3969,82 +4035,112 @@ namespace RuinaCompanionBridge
                 {
                     if (bossCtx != null && bossCtx.ActiveStageId == 206001)
                     {
-                        float unoppWolfDmg = EstimateUnopposedDamage(ally, dice, wolfUnit).hpDmg * (wolf206ImmStag ? 1.5f : 1.1f);
-                        float thisPessDmg = Math.Max(avgHpDmg * 1.15f, unoppWolfDmg * (effectiveIsClash && !wolf206StagOrImm ? 0.6f : 0.95f));
-                        float wolfRemAfterAll = wolf206SafeAfterRed - thisPessDmg;
-                        bool hardNoAttackOnWolf = wolfUnit.hp <= 58f || wolfRemAfterAll <= 20f;
-                        bool stopFreeHitOnWolf = hardNoAttackOnWolf || wolfUnit.hp <= 90f || wolfRemAfterAll <= 45f || (wolf206AlreadyStag && wolfUnit.hp <= 115f);
-                        bool hasAtk = CountAttackDice(dice) > 0 || avgHpDmg > 0f;
-
-                        if (hasAtk && (hardNoAttackOnWolf || (!effectiveIsClash && stopFreeHitOnWolf)))
+                        bool stopFreeHitOnWolf = hardNoAttackOnWolf || wolf206HandOffZone || (wolfExpectedAfterRed - avgHpDmg) <= 12f;
+                        int atkDiceCnt = CountAttackDice(dice);
+                        bool hasAtk = atkDiceCnt > 0 || avgHpDmg > 0f;
+                        bool wolfSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
+                        bool hasDefDice = false;
+                        if (dice != null)
                         {
-                            return HardVetoScore;
+                            for (int di = 0; di < dice.Count; di++)
+                            {
+                                if (dice[di].Type == BehaviourType.Def) { hasDefDice = true; break; }
+                            }
                         }
-                        if (!hasAtk && wolfUnit.hp <= 58f)
+                        // Never let Wolf execute a low-HP Little Red (instant team wipe on Red death!)
+                        bool emergencySaveRed = redUnit.hp <= 105f && wolfUnit.hp >= 20f
+                            && effectiveIsClash && threat != null && threat.TargetAlly == redUnit
+                            && !wolfSlotTaken
+                            && (enemyCardId == 901808 || threat.WolfHealsOnHit || atkDiceCnt <= 1);
+
+                        if (hasAtk && hardNoAttackOnWolf && !emergencySaveRed)
+                            return HardVetoScore;
+
+                        // Voluntary Clash Redirect Veto: never pass when Bloodstained Hunt / heal / endangered Red needs blocking
+                        if (effectiveIsClash && threat != null && threat.TargetAlly != ally)
                         {
-                            score += 18f;
+                            bool mustCover = emergencySaveRed
+                                || enemyCardId == 901808
+                                || threat.WolfHealsOnHit
+                                || (redUnit.hp <= 125f && threat.TargetAlly == redUnit);
+                            if (!mustCover && effectiveWinRatio < 0.35f)
+                                return HardVetoScore;
+                        }
+
+                        if (!hasAtk && wolf206HandOffZone)
+                        {
+                            score += 24f;
+                        }
+                        else if (emergencySaveRed && (wolf206HandOffZone || hardNoAttackOnWolf))
+                        {
+                            score += 200f + (hasDefDice ? 35f : 0f) + effectiveWinRatio * 40f - thisMaxWolfDmg * 1.1f;
                         }
                         else if (wolf206HandOffZone || (!effectiveIsClash && stopFreeHitOnWolf))
                         {
                             if (!hasAtk)
-                                score += 18f;
+                                score += 24f;
+                            else if (effectiveIsClash && threat != null && !wolfSlotTaken && !wolf206AlreadyStag)
+                            {
+                                if ((enemyCardId == 901808 || threat.WolfHealsOnHit) && effectiveWinRatio >= 0.45f)
+                                    score += 150f + effectiveWinRatio * 45f - thisMaxWolfDmg * 0.7f;
+                                else if (redUnit.hp <= 95f && effectiveWinRatio >= 0.50f)
+                                    score += 125f + effectiveWinRatio * 35f - thisMaxWolfDmg * 0.8f;
+                                else
+                                    return HardVetoScore;
+                            }
+                            else if (hasIncomingMass)
+                            {
+                                score += 28f - thisMaxWolfDmg * 1.1f;
+                            }
                             else
                             {
-                                // Only reachable for effectiveIsClash when wolfUnit.hp > 58f and wolfRemAfterAll > 20f
-                                bool wolfThreatensRedOrAlly = threat != null
-                                    && (threat.TargetAlly == redUnit || (threat.TargetAlly != null && threat.TargetAlly.faction == Faction.Player));
-                                bool wolfSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
-                                if (wolfThreatensRedOrAlly && !wolfSlotTaken && !wolf206AlreadyStag)
-                                {
-                                    if (threat.WolfGainsStrengthOnClashWin && effectiveWinRatio < 0.58f)
-                                        score -= 140f;
-                                    else if (threat.WolfHealsOnHit)
-                                        score += 145f + effectiveWinRatio * 45f - thisPessDmg;
-                                    else if (effectiveWinRatio >= 0.42f)
-                                        score += 115f + effectiveWinRatio * 40f - thisPessDmg * 1.2f;
-                                    else
-                                        return HardVetoScore;
-                                }
-                                else if (hasIncomingMass && !stopFreeHitOnWolf)
-                                {
-                                    score += 45f;
-                                }
-                                else
-                                {
-                                    return HardVetoScore;
-                                }
+                                return HardVetoScore;
                             }
                         }
                         else
                         {
                             if (HasBleedOrBurnSignal(card))
-                                score -= 180f;
-                            bool wolfSlotTaken = intercepted != null && intercepted.ContainsKey(enemyIdx + ":" + enemySlot);
-                            score += 28f;
+                                score -= 220f;
                             if (effectiveIsClash && threat != null && !wolfSlotTaken)
                             {
-                                if (threat.WolfGainsStrengthOnClashWin)
-                                {
-                                    if (effectiveWinRatio >= 0.60f)
-                                        score += 110f + effectiveWinRatio * 45f;
-                                    else
-                                        score -= 140f; // Never feed Wolf Strength:7 via weak clashes
-                                }
+                                if (enemyCardId == 901808)
+                                    score += (redUnit.hp <= 135f ? 285f : 185f) + effectiveWinRatio * 55f + (hasDefDice ? 35f : 0f);
+                                else if (threat.WolfHealsOnHit)
+                                    score += (redUnit.hp <= 135f ? 235f : 175f) + effectiveWinRatio * 50f + (hasDefDice ? 25f : 0f);
+                                else if (threat.WolfGainsStrengthOnClashWin && effectiveWinRatio < 0.50f && redUnit.hp > 125f)
+                                    score -= 100f;
                                 else if (threat.TargetAlly == redUnit)
-                                {
-                                    if (effectiveWinRatio >= 0.42f)
-                                        score += ((redUnit.hp <= 155f || threat.WolfHealsOnHit) ? 170f : 130f) + effectiveWinRatio * 45f;
-                                    else
-                                        score -= 30f;
-                                }
-                                else if (threat.WolfHealsOnHit && effectiveWinRatio >= 0.50f)
-                                {
-                                    score += 115f;
-                                }
+                                    score += (redUnit.hp <= 125f ? 210f : 140f) + effectiveWinRatio * 45f + (hasDefDice ? 20f : 0f);
+                                else
+                                    score += 120f + effectiveWinRatio * 40f;
                             }
-                            else if (!effectiveIsClash && !wolf206AlreadyStag)
+                            else if (!effectiveIsClash)
                             {
-                                score += 18f + avgBpDmg * 1.2f;
+                                if (wolf206AlreadyStag)
+                                {
+                                    score += 55f + avgHpDmg * 1.4f;
+                                }
+                                else
+                                {
+                                    float myAtkSum = 0f;
+                                    int myAtkCnt = 0;
+                                    if (dice != null)
+                                    {
+                                        for (int di = 0; di < dice.Count; di++)
+                                        {
+                                            var dd = dice[di];
+                                            if (dd.Type != BehaviourType.Atk) continue;
+                                            myAtkSum += (dd.Min + dd.Dice) * 0.5f + GetAttackPowerMod(ally, dd.Detail);
+                                            myAtkCnt++;
+                                        }
+                                    }
+                                    float myAvgAtkRoll = myAtkCnt > 0 ? myAtkSum / myAtkCnt : 0f;
+                                    float wolfCounterAvg = 6.0f + GetStack(wolfUnit, KeywordBuf.Strength);
+                                    if (myAvgAtkRoll >= wolfCounterAvg - 0.3f)
+                                        score += 32f + avgHpDmg * 0.6f + avgBpDmg * 1.2f;
+                                    else if (!hasIncomingMass)
+                                        score -= (simLight >= 2 && handCount >= 3) ? 45f : 18f;
+                                }
                             }
                         }
                     }

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0 (2026-12-29)
+
+- **133/133 Full-Game Real-Engine Conquest (`UNVERIFIED_ITEMS = 0`):**
+  - *Little Red Riding Hooded Mercenary (`206001`)*: Winning-clash interception of *Bloodstained Hunt* (`#901808`) and *Ferocious Fangs* (`#901807` `+10 HP` heal denial), anti-feed vetoes against losing voluntary redirects and weak one-sided pokes into Wolf's `strength1pw` Counter Guard, speed-ordered max-roll Wolf kill-steal protection (`ComputeMaxPossibleWolfHpDmg`), and unblocked *Howl* / *Bullet Shower* Mass-Attack defense.
+  - *Briah & Early Realizations (`203005`, `204005`, `205002`, `205003`, `207001`)*: *King of Greed* (`205003`) diamond/portal clash & Mass pacing, *Knight of Despair* (`205002`) committed-intercept Fatal sword gating, *Scarecrow* (`207001`) Wisdom harvest defense, *Hod* / *Netzach* realization pacing, and bench `20x` combat speed + authentic in-memory floor-level override.
+  - *Ch.6–Ch.7 Real-Save Audit Fixes (`209003`, `206005`, `207005`, `50014`, `70002`, `70006`, `70007`, `70009`, `210006`)*: *Blue Star* (`209003`) BP preservation, *Heart of Aspiration* (`210006`) `Learn`/`Eager`/`Disposal` handling, and *Pluto* (`70009`) Phase-1/Contract/`LevelUpUI` and Phase-2 Hex/Magic/Shade + *Lean, Bloody Wings* routing.
+- **Version Sync (`1.2.0`):** Bumped `BridgeBehaviour.BridgeVersion` to `1.2.0` (matching `ruina-prescript` `v1.2.0`). Zero `0Harmony.dll` dependency for normal gameplay.
+
 ## v1.1.0 (2026-12-28)
 
 - **100% Endgame Conquest (`210009`, `60003`, `60004` + All 10 Realizations & Ensemble):**
