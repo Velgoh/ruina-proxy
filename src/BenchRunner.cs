@@ -337,18 +337,18 @@ namespace RuinaCompanionBridge
             bool isKeterFinal = _stageId >= 210005 && _stageId <= 210009;
             bool isEndContents = _stageId == 60003 || _stageId == 60004 || _stageId == 60007
                 || (_stageId >= 70001 && _stageId <= 70010);
-            // Always set TemporaryLevel so isRebattle=true preserves real save floor levels (or elevates to _benchFloorLevel).
+            // Always set TemporaryLevel so isRebattle=true preserves real save floor levels (or overrides to _benchFloorLevel).
             for (int i = 0; i < _floorOrder.Count; i++)
             {
                 var fm = LibraryModel.Instance?.GetFloor(_floorOrder[i]);
                 if (fm != null)
-                    fm.SetTemporaryLevel(Math.Max(fm.Level, _benchFloorLevel));
+                    fm.SetTemporaryLevel(_benchFloorLevel > 0 ? _benchFloorLevel : fm.Level);
             }
             if (isKeterFinal)
             {
                 var kfm = LibraryModel.Instance?.GetFloor(SephirahType.Keter);
                 if (kfm != null)
-                    kfm.SetTemporaryLevel(Math.Max(kfm.Level, _benchFloorLevel));
+                    kfm.SetTemporaryLevel(_benchFloorLevel > 0 ? _benchFloorLevel : kfm.Level);
                 sc.InitStageForKeterCompleteOpen(info, true);
             }
             else if (isEndContents)
@@ -862,7 +862,7 @@ namespace RuinaCompanionBridge
                 {
                     var fm = LibraryModel.Instance.GetFloor(_floorOrder[i]);
                     if (fm == null) continue;
-                    int nextLevel = Math.Max(fm.Level, _benchFloorLevel);
+                    int nextLevel = _benchFloorLevel;
                     if (levelField != null)
                         levelField.SetValue(fm, nextLevel);
                     fm.UpdateOpenedCount(nextLevel);

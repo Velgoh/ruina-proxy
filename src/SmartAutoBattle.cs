@@ -793,6 +793,31 @@ namespace RuinaCompanionBridge
                         else if (HasScript(cand.Card.Script, "silence2")) score += 140;
                         else if (HasScript(cand.Card.Script, "whitenight1")) score += 95;
                     }
+                    else if (activeStageId == 203005)
+                    {
+                        string abName = cand.Card.Name ?? "";
+                        if (abName.IndexOf("ShyLookToday_Face", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "shylook1"))
+                        {
+                            risk = 0;
+                            score += 165;
+                        }
+                        else if (abName.IndexOf("ShyLookToday_Normalface", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "shyLook2", "shylook2")) score += 130;
+                        else if (abName.IndexOf("SpiderBud_Dinner", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "spiderBud3", "spiderbud3")) score += 130;
+                        else if (abName.IndexOf("RedShoes_Glitter", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "redShoes3", "redshoes3")) score += 115;
+                        else if (abName.IndexOf("Laetitia_Present", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "laetitia1")) score += 95;
+                    }
+                    else if (activeStageId == 204005)
+                    {
+                        string abName = cand.Card.Name ?? "";
+                        if (abName.IndexOf("Porccubus_Happy", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "porccubus2"))
+                        {
+                            risk = 0;
+                            score += 220;
+                        }
+                        else if (abName.IndexOf("ChildofGalaxy_Friend", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "galaxy1")) score += 170;
+                        else if (abName.IndexOf("UniverseZogak_Echo", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "universe1")) score += 150;
+                        else if (abName.IndexOf("Alriune_Doll", StringComparison.OrdinalIgnoreCase) >= 0 || HasScript(cand.Card.Script, "alriune3")) score += 140;
+                    }
                     else if (activeStageId == 70001)
                     {
                         string abName = cand.Card.Name ?? "";
@@ -3795,7 +3820,27 @@ namespace RuinaCompanionBridge
                 {
                     if (!effectiveIsClash)
                         return HardVetoScore;
-                    if (effectiveAllWinOrDrawProb >= 0.65f)
+                    if (bossCtx != null && bossCtx.ActiveStageId == 205002)
+                    {
+                        // Gate on whether a clash is already committed in `intercepted`,
+                        // NOT `otherInterceptors` (which counts every ally that *could* redirect = 2 for all swords).
+                        InterceptInfo curInt = default;
+                        bool alreadyInt = intercepted != null
+                            && intercepted.TryGetValue(enemyIdx + ":" + enemySlot, out curInt);
+                        if (alreadyInt)
+                        {
+                            if (curInt.AllWinOrDrawProb >= 0.65f || effectiveAllWinOrDrawProb <= curInt.AllWinOrDrawProb + 0.15f)
+                                return HardVetoScore;
+                            score += 65f + (effectiveAllWinOrDrawProb - curInt.AllWinOrDrawProb) * 80f;
+                        }
+                        else if (effectiveAllWinOrDrawProb >= 0.65f)
+                            score += 110f + 60f * effectiveAllWinOrDrawProb;
+                        else if (effectiveAllWinOrDrawProb >= 0.35f)
+                            score += 55f + (effectiveAllWinOrDrawProb - 0.35f) * 80f;
+                        else
+                            score += 20f;
+                    }
+                    else if (effectiveAllWinOrDrawProb >= 0.65f)
                         score += 45f + 55f * effectiveAllWinOrDrawProb;
                     else if (effectiveAllWinOrDrawProb >= 0.35f)
                         score += (effectiveAllWinOrDrawProb - 0.50f) * 40f;
@@ -3861,8 +3906,13 @@ namespace RuinaCompanionBridge
                         {
                             if (threat.WolfHealsOnHit && effectiveWinRatio >= 0.55f)
                                 score += 40f;
-                            if (threat.WolfGainsStrengthOnClashWin && effectiveWinRatio < 0.50f)
-                                score -= 28f;
+                            if (threat.WolfGainsStrengthOnClashWin)
+                            {
+                                if (bossCtx != null && bossCtx.ActiveStageId == 206001 && effectiveWinRatio < 0.65f)
+                                    score -= 140f; // Never feed Wolf Strength:7 via weak clashes
+                                else if (effectiveWinRatio < 0.50f)
+                                    score -= 28f;
+                            }
                             if (threat.TargetAlly == redUnit && !threat.WolfHealsOnHit && effectiveWinRatio < 0.72f)
                                 score -= 22f;
                         }
@@ -5239,7 +5289,41 @@ namespace RuinaCompanionBridge
                     {
                         if (alreadyDoomed)
                             return HardVetoScore;
-                        score += allyHasKogFragment ? -45f : 70f;
+                        if (bossCtx.ActiveStageId == 205003)
+                        {
+                            bool isKogPhase2 = false;
+                            if (enemies != null)
+                            {
+                                for (int ke = 0; ke < enemies.Count; ke++)
+                                {
+                                    if (UnitHasPassive<PassiveAbility_503021>(enemies[ke]))
+                                    {
+                                        isKogPhase2 = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (isKogPhase2)
+                            {
+                                int kog902523 = 0;
+                                var handList = ally.allyCardDetail?.GetHand();
+                                if (handList != null)
+                                {
+                                    for (int hi = 0; hi < handList.Count; hi++)
+                                    {
+                                        if (handList[hi]?.GetID()?.id == 902523)
+                                            kog902523++;
+                                    }
+                                }
+                                score += kog902523 == 1 ? 190f : (kog902523 == 0 ? 150f : -45f);
+                            }
+                            else
+                            {
+                                score += allyHasKogFragment ? -45f : 130f;
+                            }
+                        }
+                        else
+                            score += allyHasKogFragment ? -45f : 70f;
                     }
                 }
 
@@ -5498,6 +5582,40 @@ namespace RuinaCompanionBridge
                     {
                         score += 260f; // Never let Harvest Wisdom hit Myongest Chesed unopposed
                     }
+                    if (bossCtx.ActiveStageId == 207001)
+                    {
+                        if (enemyCardId == 901901 && cardXmlId == 502007)
+                            return HardVetoScore; // Never feed Puppet Blockade into +4 Power Harvest Wisdom
+                        if (enemy.hp <= 45f && !alreadyDoomed && (!effectiveIsClash || effectiveWinRatio >= 0.45f))
+                            score += 180f + avgHpDmg * 3f; // Finish dying Scarecrows before they heal +36 HP
+                        bool cardHasDefDie = false;
+                        if (dice != null)
+                        {
+                            for (int di = 0; di < dice.Count; di++)
+                            {
+                                if (dice[di].Type == BehaviourType.Def)
+                                {
+                                    cardHasDefDie = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (enemyCardId == 901901 && cardXmlId != 901902)
+                        {
+                            // Never throw 1-die cards (e.g. Fierce Charge) into 3-die +4 Power Harvest Wisdom.
+                            if (effectiveIsClash && !scarecrowSlotTaken && allyWisdomCount == 0
+                                && CountActiveDice(dice) >= 2 && effectiveAllWinOrDrawProb >= 0.45f)
+                            {
+                                score += 120f + effectiveAllWinOrDrawProb * 80f;
+                            }
+                        }
+                        else if ((enemyCardId == 901904 || enemyCardId == 901905)
+                            && effectiveIsClash && allyWisdomCount < 2 && cardHasDefDie && effectiveWinRatio >= 0.40f)
+                        {
+                            // DiceCardAbility_scarecrow_give_wisdom grants Wisdom (901902) when winning/drawing with a Defense die.
+                            score += 135f + effectiveWinRatio * 65f;
+                        }
+                    }
                     if (enemyUnitId == 9070511 && !alreadyDoomed)
                         score += 140f + avgHpDmg * 3f; // Focus-fire Harvest directly instead of grinding Scarecrow adds.
                     if (effectiveIsClash && (enemyCardId == 901904 || enemyCardId == 901905 || enemyCardId == 9907124 || enemyCardId == 9907123)
@@ -5507,11 +5625,57 @@ namespace RuinaCompanionBridge
                     }
                 }
 
+                if (bossCtx.ActiveStageId == 204005 && UnitHasPassive<PassiveAbility_405411>(enemy))
+                {
+                    // Faint Aroma (Alriune Final) reduces all HP/BP damage by 9999 except from BattleUnitBuf_Alriune_Attacker_Final.
+                    bool allyIsAlriuneAttacker = HasCustomBuf<BattleUnitBuf_Alriune_Attacker_Final>(ally);
+                    if (allyIsAlriuneAttacker)
+                        score += 180f + avgHpDmg * 2.5f + avgBpDmg * 1.5f;
+                    else if (enemyCardId == 9904414)
+                    {
+                        if (effectiveIsClash && effectiveWinRatio >= 0.45f)
+                            score += 120f; // Ensure healthiest ally grabs Alriune_Attacker_Final cleanly
+                    }
+                    else
+                    {
+                        if (!effectiveIsClash)
+                            return HardVetoScore;
+                        score -= 40f;
+                    }
+                }
                 if (bossCtx.IsHodRealization)
                 {
+                    bool laetitiaLowHp = false;
+                    if (bossCtx.ActiveStageId == 203005)
+                    {
+                        if (UnitHasPassive<PassiveAbility_305411>(enemy) && !alreadyDoomed)
+                            score += 160f + avgHpDmg * 2.5f; // Killing Laetitia removes all Friends & Gifts
+                        if (enemies != null)
+                        {
+                            for (int le = 0; le < enemies.Count; le++)
+                            {
+                                var leUnit = enemies[le];
+                                if (leUnit != null && !leUnit.IsKnockout() && UnitHasPassive<PassiveAbility_305411>(leUnit) && leUnit.hp <= 75f)
+                                {
+                                    laetitiaLowHp = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (bossCtx.ActiveStageId == 203005 && UnitHasPassive<PassiveAbility_305211>(enemy))
+                    {
+                        if (!alreadyDoomed)
+                            score += 160f + avgHpDmg * 2.5f;
+                        if (effectiveIsClash && (enemyCardId == 9903204 || enemyCardId == 9903201 || enemyCardId == 9903202)
+                            && effectiveWinRatio >= 0.45f)
+                        {
+                            score += 110f + effectiveWinRatio * 60f;
+                        }
+                    }
                     if (cardXmlId == 9903451 || cardXmlId == 9903452 || cardXmlId == 902451 || cardXmlId == 902452)
                     {
-                        score += (allyGiftCount >= 2 || allyHasGiftHeartBuf) ? 110f : 65f;
+                        score += laetitiaLowHp ? 15f : ((allyGiftCount >= 2 || allyHasGiftHeartBuf) ? 110f : 65f);
                     }
                     if (enemyUnitId == 9030542 && enemyCardId == 9903423 && (effectiveIsClash || !alreadyDoomed))
                     {
